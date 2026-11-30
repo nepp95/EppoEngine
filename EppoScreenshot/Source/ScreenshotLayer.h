@@ -12,6 +12,7 @@ namespace Eppo
         explicit ScreenshotLayer(ScreenshotOptions options);
 
         auto OnAttach() -> void override;
+        auto OnDetach() -> void override;
         auto OnUpdate(float timestep) -> void override;
 
         [[nodiscard]] auto Succeeded() const -> bool { return m_Succeeded; }

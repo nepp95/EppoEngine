@@ -62,6 +62,16 @@ namespace Eppo
             CreateRef<SceneRenderer>(m_Scene, SceneRendererSpecification{ .Width = m_Options.Width, .Height = m_Options.Height });
     }
 
+    auto ScreenshotLayer::OnDetach() -> void
+    {
+        // Layers detach while the device still exists; the project (and its loaded meshes and textures) must go with
+        // them rather than at static destruction.
+        m_SceneRenderer = nullptr;
+        m_Scene = nullptr;
+        m_Project = nullptr;
+        Project::SetActive(nullptr);
+    }
+
     auto ScreenshotLayer::OnUpdate(float) -> void
     {
         if (!m_SceneRenderer || !Application::Get().IsRunning())
