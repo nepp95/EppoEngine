@@ -2,6 +2,7 @@
 #include "Core/Application.h"
 
 #include "ImGui/ImGuiLayer.h"
+#include "Renderer/DescriptorManager.h"
 #include "Renderer/DeviceManager.h"
 
 #include <GLFW/glfw3.h>
@@ -123,6 +124,7 @@ namespace Eppo
             m_DeviceManager->Present();
         }
 
+        m_DeviceManager->GetRenderer()->GetDescriptorManager()->CollectGarbage();
         m_DeviceManager->GetDevice()->runGarbageCollection();
         EP_FRAME_MARK;
     }
