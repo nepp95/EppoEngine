@@ -97,6 +97,27 @@ namespace Eppo
         return { shared_from_this(), slot, BindlessHeapType::Sampler };
     }
 
+    auto DescriptorManager::RegisterStorage(const Ref<Image>& image, const uint32_t mipLevel) -> BindlessHandle
+    {
+        const auto& dm = DeviceManager::Get();
+        const auto device = dm->GetDevice();
+
+        const std::scoped_lock lock(m_ResourceHeap->Mutex);
+
+        const uint32_t slot = GetNextSlot(device, m_ResourceHeap);
+        if (slot == std::numeric_limits<uint32_t>::max())
+            return {};
+
+        const auto item = nvrhi::BindingSetItem::Texture_UAV(
+            slot, image->GetTexture(), image->GetFormat(),
+            nvrhi::TextureSubresourceSet(mipLevel, 1, 0, nvrhi::TextureSubresourceSet::AllArraySlices), image->GetStorageDimension()
+        );
+        EP_ASSERT(m_ResourceHeap->DescriptorTable->getCapacity() > slot);
+        device->writeDescriptorTable(m_ResourceHeap->DescriptorTable, item);
+
+        return { shared_from_this(), slot, BindlessHeapType::Resource };
+    }
+
     auto DescriptorManager::GetResourceDT() const -> nvrhi::DescriptorTableHandle
     {
         if (m_ResourceHeap)

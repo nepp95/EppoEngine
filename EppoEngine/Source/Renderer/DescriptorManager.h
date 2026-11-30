@@ -81,6 +81,8 @@ namespace Eppo
         }
 
         [[nodiscard]] auto Register(const Ref<Sampler>& resource) -> BindlessHandle;
+        // Read-write (UAV) view of one mip of a storage image, spanning all of its array slices.
+        [[nodiscard]] auto RegisterStorage(const Ref<Image>& image, uint32_t mipLevel) -> BindlessHandle;
 
         [[nodiscard]] auto GetResourceHeap() const -> const ScopedPtr<Heap>& { return m_ResourceHeap; }
         [[nodiscard]] auto GetSamplerHeap() const -> const ScopedPtr<Heap>& { return m_SamplerHeap; }

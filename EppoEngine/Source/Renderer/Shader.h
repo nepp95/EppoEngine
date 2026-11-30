@@ -41,7 +41,6 @@ namespace Eppo
     struct ShaderSpecification
     {
         std::string Name;
-        bool IsCompute = false;
         // With a source the shader is packed: this and Includes are all it may read, never the filesystem.
         // Without it the shader is compiled from Resources/Shaders. Includes are keyed by path relative to that directory.
         std::string Source;
@@ -69,6 +68,7 @@ namespace Eppo
         [[nodiscard]] auto GetPushConstants() const -> const PushConstantRange& { return m_PushConstants; }
 
         [[nodiscard]] constexpr auto GetName() const -> const std::string& { return m_Specification.Name; }
+        [[nodiscard]] auto IsCompute() const -> bool { return m_ShaderBytes.contains(nvrhi::ShaderType::Compute); }
         [[nodiscard]] auto IsLoaded() const -> bool;
 
         static auto Create(ShaderSpecification spec) -> Ref<Shader>;
