@@ -21,10 +21,11 @@ namespace Eppo
         auto Prepare(const ExposureSettings& exposure, const BloomSettings& bloom, const TonemapSettings& tonemap) -> void;
         // Resolves every bindless view the post-processing passes use. Call at the start of recording, before any
         // pass binds the descriptor heap: registering a view can grow the heap, which invalidates bound sets.
-        auto RegisterBindlessViews(const Ref<Image>& sceneColor) const -> void;
+        auto RegisterBindlessViews(const Ref<Image>& sceneColor, const Ref<Image>& emissive) const -> void;
 
-        // Meters `sceneColor` and writes the exposure buffer (context.ExposureSB).
-        auto RenderExposure(const SceneRenderContext& context, const Ref<Image>& sceneColor) -> void;
+        // Meters `sceneColor` and writes the exposure buffer (context.ExposureSB). `emissive` is the G-buffer target holding
+        // display-relative emission, which is excluded from metering.
+        auto RenderExposure(const SceneRenderContext& context, const Ref<Image>& sceneColor, const Ref<Image>& emissive) -> void;
         auto RenderBloom(const SceneRenderContext& context, const Ref<Image>& sceneColor) -> void;
         auto RenderTonemap(const SceneRenderContext& context, const Ref<Image>& sceneColor) -> void;
 

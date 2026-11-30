@@ -205,7 +205,21 @@ namespace Eppo
             .ClampSun = settings.ClampSkyboxSun,
         };
 
-        if (m_BakedSky == sky || m_PendingSky == sky)
+        // Compare only what the active source uses: gradient colors do not matter under a skybox, and sun clamping only
+        // applies to one. Otherwise dragging an unused color would rebake the whole environment every frame.
+        const auto normalized = [](SkySource source) -> SkySource
+        {
+            if (source.SkyboxHandle)
+                source.ZenithColor = source.HorizonColor = source.GroundColor = glm::vec3(0.0f);
+            else
+                source.ClampSun = false;
+            return source;
+        };
+        const auto matches = [&](const std::optional<SkySource>& other) -> bool
+        {
+            return other && normalized(*other) == normalized(sky);
+        };
+        if (matches(m_BakedSky) || matches(m_PendingSky))
             return;
 
         Ref<Image> skybox = nullptr;

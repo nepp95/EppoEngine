@@ -507,7 +507,10 @@ namespace Eppo
         const auto& sceneColor = m_TemporalAntiAliasingRenderer->IsEnabled() ? m_TemporalAntiAliasingRenderer->GetOutput() : litColor;
         m_ReflectionRenderer->CaptureHistory(m_Context, sceneColor);
 
-        m_PostProcessRenderer->RenderExposure(m_Context, sceneColor);
+        // Metering reads the lit color from before TAA: there it is exactly exposed light plus the G-buffer's
+        // display-relative emission, which RenderExposure subtracts. TAA rescales its history by the exposure ratio,
+        // emission included, so its output would leak emission into the metering.
+        m_PostProcessRenderer->RenderExposure(m_Context, litColor, gbuffer->GetImage(3));
         m_PostProcessRenderer->RenderBloom(m_Context, sceneColor);
         m_PostProcessRenderer->RenderTonemap(m_Context, sceneColor);
         WireframePass();
@@ -536,8 +539,8 @@ namespace Eppo
         m_ReflectionRenderer->RegisterBindlessViews(gbuffer->GetDepthImage(), gbuffer->GetImage(1));
         m_ForwardRenderer->RegisterBindlessViews();
         m_TemporalAntiAliasingRenderer->RegisterBindlessViews(m_LightingPass->GetFramebuffer()->GetFinalImage(), gbuffer->GetDepthImage());
-        m_PostProcessRenderer->RegisterBindlessViews(m_LightingPass->GetFramebuffer()->GetFinalImage());
-        m_PostProcessRenderer->RegisterBindlessViews(m_TemporalAntiAliasingRenderer->GetOutput());
+        m_PostProcessRenderer->RegisterBindlessViews(m_LightingPass->GetFramebuffer()->GetFinalImage(), gbuffer->GetImage(3));
+        m_PostProcessRenderer->RegisterBindlessViews(m_TemporalAntiAliasingRenderer->GetOutput(), gbuffer->GetImage(3));
         m_WireframeInstanceSB->SetData(commandList, m_WireframeTransforms.data(), m_WireframeTransforms.size() * sizeof(glm::mat4));
     }
 

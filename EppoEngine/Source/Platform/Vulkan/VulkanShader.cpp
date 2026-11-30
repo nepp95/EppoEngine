@@ -165,6 +165,16 @@ namespace Eppo
             if (resourceType == nvrhi::ResourceType::StructuredBuffer_SRV && binding >= vulkanOffsets.unorderedAccess)
                 resourceType = nvrhi::ResourceType::StructuredBuffer_UAV;
 
+            // Texel buffers (Buffer<T> / RWBuffer<T>) are reflected alongside images; give them their buffer types.
+            const auto& spirvType = compiler.get_type(resource.type_id);
+            if (spirvType.basetype == spirv_cross::SPIRType::Image && spirvType.image.dim == spv::DimBuffer)
+            {
+                if (resourceType == nvrhi::ResourceType::Texture_UAV)
+                    resourceType = nvrhi::ResourceType::TypedBuffer_UAV;
+                else if (resourceType == nvrhi::ResourceType::Texture_SRV)
+                    resourceType = nvrhi::ResourceType::TypedBuffer_SRV;
+            }
+
             switch (resourceType)
             {
                 case nvrhi::ResourceType::ConstantBuffer:
@@ -174,6 +184,7 @@ namespace Eppo
                     binding -= vulkanOffsets.sampler;
                     break;
                 case nvrhi::ResourceType::Texture_UAV:
+                case nvrhi::ResourceType::TypedBuffer_UAV:
                 case nvrhi::ResourceType::StructuredBuffer_UAV:
                     binding -= vulkanOffsets.unorderedAccess;
                     break;
@@ -182,7 +193,6 @@ namespace Eppo
                     break;
             }
 
-            const auto& spirvType = compiler.get_type(resource.type_id);
             const uint32_t arraySize = spirvType.array.empty() ? 1 : spirvType.array[0];
 
             if (m_ShaderResources.contains(set))
