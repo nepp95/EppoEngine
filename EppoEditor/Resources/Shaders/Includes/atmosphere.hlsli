@@ -306,6 +306,7 @@ float3 SampleSkyLuminance(const AtmosphereData atmosphere, const float3 directio
     Texture2D skyView = ResourceDescriptorHeap[atmosphere.SkyViewIndex];
     SamplerState lutSampler = SamplerDescriptorHeap[atmosphere.SamplerIndex];
     float3 luminance = skyView.SampleLevel(lutSampler, SkyViewLutUv(atmosphere, intersectsGround, viewCosZenith, lightViewCosAngle, height), 0.0).rgb;
+
     if (intersectsGround)
     {
         // Lit ground, seen through the air between it and the camera. The transmittance of that segment is the ratio
