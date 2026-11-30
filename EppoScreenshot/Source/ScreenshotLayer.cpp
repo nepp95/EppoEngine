@@ -32,7 +32,7 @@ namespace Eppo
         else
         {
             m_Scene = CreateRef<Scene>();
-            const std::filesystem::path scenePath = Project::GetProjectDirectory() / "Assets" / m_Options.Scene;
+            const std::filesystem::path scenePath = Project::GetAssetFilepath(m_Options.Scene);
             if (!SceneSerializer(m_Scene).Deserialize(scenePath))
                 m_Scene = nullptr;
         }
@@ -83,10 +83,13 @@ namespace Eppo
         if (loading && m_LoadFrames < m_Options.MaxLoadFrames)
         {
             m_LoadFrames++;
+            // A load that starts while settling (e.g. textures requested once their mesh has loaded) restarts the count,
+            // so the requested frames all follow the last load.
+            m_SettledFrames = 0;
         }
         else
         {
-            if (loading)
+            if (loading && m_SettledFrames == 0)
                 Log::Warn("Assets were still loading after {} frames; capturing anyway.", m_LoadFrames);
 
             if (m_SettledFrames == m_Options.Frames)

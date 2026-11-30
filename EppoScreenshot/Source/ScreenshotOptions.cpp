@@ -62,7 +62,8 @@ Exit code 0 means the PNG was written.)";
             if (argument == "--help" || argument == "-h")
                 return Usage();
 
-            if (i + 1 >= argc)
+            // An option never takes another option as its value: "--project --output x.png" lacks the project.
+            if (i + 1 >= argc || std::string_view(argv[i + 1]).starts_with("--"))
                 return std::format("Missing value for '{}'.", argument);
             const std::string value = argv[++i];
 

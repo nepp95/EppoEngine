@@ -2,8 +2,9 @@
 
 `EppoScreenshot` renders one scene of a project offscreen and writes the final (tonemapped) image as a PNG. Use it to
 check rendering changes without opening the editor, compare before/after images, or let an agent look at what it
-changed. It needs a GPU (or a software Vulkan driver) and a display for the hidden device window: on a headless Linux
-machine run it under Xvfb.
+changed. It needs a GPU (or a software Vulkan driver) and a display: it opens a small window that only hosts the
+graphics device. Don't minimize that window while it runs, because a minimized window stops frame updates. On a
+headless Linux machine, run it under Xvfb.
 
 ## Building
 

@@ -25,8 +25,9 @@ namespace Eppo
 
     namespace ImageCapture
     {
-        // Copies an RGBA8 (UNORM or SRGB) image to the CPU. Waits for the GPU to go idle first, so everything already
-        // submitted that writes the image is included; call it between frames, not while a frame is being recorded.
+        // Copies mip 0 of the first slice of an RGBA8 (UNORM or SRGB), single-sampled image to the CPU. It waits for the GPU
+        // to go idle and records its own command list, so it captures everything already submitted. Work that is only
+        // recorded or queued (such as Renderer::Submit commands that have not executed yet) is not included.
         [[nodiscard]] auto Capture(const Ref<Image>& image) -> std::optional<CapturedImage>;
 
         // Writes the image as a PNG; alpha is dropped unless `keepAlpha` is set.

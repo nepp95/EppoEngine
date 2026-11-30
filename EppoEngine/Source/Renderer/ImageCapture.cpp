@@ -30,12 +30,22 @@ namespace Eppo
                 Log::Error("ImageCapture only reads RGBA8 images; '{}' has another format.", desc.debugName);
                 return std::nullopt;
             }
+            if (desc.sampleCount > 1)
+            {
+                Log::Error("ImageCapture cannot read multisampled image '{}'; resolve it first.", desc.debugName);
+                return std::nullopt;
+            }
 
             nvrhi::IDevice* device = DeviceManager::Get()->GetDevice();
             if (!device->waitForIdle())
                 return std::nullopt;
 
+            // Mip 0 of the first slice, as a plain 2D texture, whatever the source is (array, cube, ...).
             nvrhi::TextureDesc stagingDesc = desc;
+            stagingDesc.dimension = nvrhi::TextureDimension::Texture2D;
+            stagingDesc.sampleCount = 1;
+            stagingDesc.sampleQuality = 0;
+            stagingDesc.depth = 1;
             stagingDesc.mipLevels = 1;
             stagingDesc.arraySize = 1;
             stagingDesc.isRenderTarget = false;
@@ -85,17 +95,32 @@ namespace Eppo
                 std::filesystem::create_directories(path.parent_path(), error);
             }
 
+            // Written through a stream opened on the path itself: stb's own fopen would go through the ANSI code page on
+            // Windows and fail on non-ASCII paths.
+            std::ofstream file(path, std::ios::binary);
+            if (!file)
+                return false;
+
+            const auto writeToStream = [](void* context, void* data, const int size) -> void
+            {
+                static_cast<std::ofstream*>(context)->write(static_cast<const char*>(data), size);
+            };
+
             const auto width = static_cast<int>(image.Width);
             const auto height = static_cast<int>(image.Height);
-            const std::string pathString = path.string();
-
+            bool written = false;
             if (keepAlpha)
-                return stbi_write_png(pathString.c_str(), width, height, 4, image.Pixels.data(), width * 4) != 0;
-
-            std::vector<uint8_t> rgb(static_cast<size_t>(image.Width) * image.Height * 3);
-            for (size_t i = 0, pixelCount = static_cast<size_t>(image.Width) * image.Height; i < pixelCount; i++)
-                std::memcpy(rgb.data() + i * 3, image.Pixels.data() + i * 4, 3);
-            return stbi_write_png(pathString.c_str(), width, height, 3, rgb.data(), width * 3) != 0;
+            {
+                written = stbi_write_png_to_func(writeToStream, &file, width, height, 4, image.Pixels.data(), width * 4) != 0;
+            }
+            else
+            {
+                std::vector<uint8_t> rgb(static_cast<size_t>(image.Width) * image.Height * 3);
+                for (size_t i = 0, pixelCount = static_cast<size_t>(image.Width) * image.Height; i < pixelCount; i++)
+                    std::memcpy(rgb.data() + i * 3, image.Pixels.data() + i * 4, 3);
+                written = stbi_write_png_to_func(writeToStream, &file, width, height, 3, rgb.data(), width * 3) != 0;
+            }
+            return written && file.good();
         }
     }
 }

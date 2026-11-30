@@ -82,6 +82,37 @@ TEST(Renderer, ImageCapture_ReadsBackPixelsAndWritesPng)
     stbi_image_free(loaded);
 }
 
+TEST(Renderer, ImageCapture_ReadsFirstFaceOfCubemap)
+{
+    if (!Testing::AppHarness::IsAvailable())
+        return;
+
+    const Ref<Image> cube = Image::Create(
+        ImageSpecification{
+            .ImageFormat = nvrhi::Format::RGBA8_UNORM,
+            .Width = 4,
+            .Height = 4,
+            .IsCubemap = true,
+            .IsRenderTarget = true,
+            .DebugName = "Test Image Capture Cube",
+        }
+    );
+
+    nvrhi::IDevice* device = DeviceManager::Get()->GetDevice();
+    const nvrhi::CommandListHandle commandList = device->createCommandList();
+    commandList->open();
+    commandList->clearTextureFloat(cube->GetTexture(), nvrhi::AllSubresources, nvrhi::Color(0.0f, 1.0f, 0.0f, 1.0f));
+    commandList->close();
+    device->executeCommandList(commandList);
+    EP_REQUIRE(device->waitForIdle());
+
+    const auto captured = ImageCapture::Capture(cube);
+    EP_REQUIRE(captured.has_value());
+    EXPECT_EQ(4u, captured->Width);
+    EXPECT_EQ(4u, captured->Height);
+    EXPECT_EQ(glm::u8vec4(0, 255, 0, 255), captured->GetPixel(3, 3));
+}
+
 TEST(Renderer, ImageCapture_RejectsNonRgba8Images)
 {
     if (!Testing::AppHarness::IsAvailable())
