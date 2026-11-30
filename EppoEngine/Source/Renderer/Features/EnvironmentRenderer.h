@@ -31,11 +31,13 @@ namespace Eppo
         [[nodiscard]] auto GetEnvironmentBuffer() const -> const Ref<UniformBuffer>& { return m_EnvironmentUB; }
         [[nodiscard]] auto GetSkyPass() const -> const Ref<RenderPass>& { return m_SkyPass; }
         [[nodiscard]] auto GetEnvironmentCube() const -> const Ref<Image>& { return m_EnvironmentCube; }
+
         // Fraction of the directional light that reaches the ground through the physical atmosphere (1 without it).
         [[nodiscard]] auto GetSunTransmittance() const -> glm::vec3
         {
             return m_PhysicalSky ? m_Atmosphere->GetSunTransmittance() : glm::vec3(1.0f);
         }
+
         [[nodiscard]] auto GetAtmosphereBuffer() const -> const Ref<UniformBuffer>& { return m_Atmosphere->GetAtmosphereBuffer(); }
         [[nodiscard]] auto GetAtmospherePasses() const -> std::vector<Ref<ComputePass>> { return m_Atmosphere->GetPasses(); }
 
