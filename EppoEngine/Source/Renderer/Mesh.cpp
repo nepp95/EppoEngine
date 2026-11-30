@@ -370,6 +370,7 @@ namespace Eppo
             mesh->m_Bounds.Max.y = 2.0f;
         }
 
+        mesh->m_Submeshes.front().Primitives.front().Bounds = mesh->m_Bounds;
         return mesh;
     }
 
@@ -517,6 +518,13 @@ namespace Eppo
 
             if (mp.material != -1)
                 p.Material = m_Materials.at(mp.material);
+        }
+
+        // Per-primitive bounds let the renderer cull the parts of a large mesh, e.g. per shadow map layer.
+        for (auto& primitive : data.Primitives)
+        {
+            for (uint64_t v = primitive.FirstVertex; v < primitive.FirstVertex + primitive.VertexCount; v++)
+                primitive.Bounds.Expand(vertices[v].Position);
         }
 
         data.VertexBuffer = CreateRef<VertexBuffer>(vertices.data(), static_cast<uint64_t>(vertices.size() * sizeof(Vertex)));
