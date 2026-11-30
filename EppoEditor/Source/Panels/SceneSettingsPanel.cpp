@@ -140,6 +140,7 @@ namespace Eppo
         int reflectionQuality = static_cast<int>(reflections.Quality);
         if (ImGui::Combo("Quality", &reflectionQuality, "Low\0Medium\0High\0Ultra\0"))
             reflections.Quality = static_cast<ReflectionQuality>(reflectionQuality);
+
         ImGui::SliderFloat("Max roughness", &reflections.MaxRoughness, 0.0f, 1.0f, "%.2f");
         ImGui::DragFloat("Thickness (m)", &reflections.Thickness, 0.005f, 0.01f, 2.0f, "%.3f");
         ImGui::EndDisabled();
@@ -151,6 +152,7 @@ namespace Eppo
         int antiAliasingMode = static_cast<int>(antiAliasing.Mode);
         if (ImGui::Combo("Mode", &antiAliasingMode, "None\0Temporal (TAA)\0"))
             antiAliasing.Mode = static_cast<AntiAliasingMode>(antiAliasingMode);
+
         ImGui::PopID();
     }
 }

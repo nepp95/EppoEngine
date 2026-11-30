@@ -86,6 +86,7 @@ namespace Eppo
             static_cast<void>(m_HiZ->GetBindlessIndex(nvrhi::TextureSubresourceSet(mip, 1, 0, 1)));
             static_cast<void>(m_HiZ->GetBindlessStorageIndex(mip));
         }
+
         static_cast<void>(m_HiZ->GetBindlessIndex());
 
         static_cast<void>(m_Reflections->GetBindlessStorageIndex());
@@ -124,11 +125,13 @@ namespace Eppo
             };
 
             m_HiZPass->Bake();
+
             for (uint32_t mip = 0; mip < m_HiZ->GetMipLevels(); mip++)
             {
                 const bool copy = mip == 0;
                 if (!copy)
                     SetMipState(commandBuffer, m_HiZ, mip - 1, nvrhi::ResourceStates::ShaderResource);
+
                 SetMipState(commandBuffer, m_HiZ, mip, nvrhi::ResourceStates::UnorderedAccess);
 
                 const PushConstants pushConstants{
@@ -146,6 +149,7 @@ namespace Eppo
                     ComputePass::GetGroupCount(pushConstants.DestinationSize.y, s_GroupSize), 1, pushConstants
                 );
             }
+
             SetState(commandBuffer, m_HiZ, nvrhi::ResourceStates::ShaderResource);
         }
 
@@ -185,10 +189,12 @@ namespace Eppo
 
             SetState(commandBuffer, m_History->GetImage(), nvrhi::ResourceStates::ShaderResource);
             SetState(commandBuffer, m_Reflections, nvrhi::ResourceStates::UnorderedAccess);
+
             m_TracePass->Dispatch(
                 commandBuffer, ComputePass::GetGroupCount(m_Width, s_GroupSize), ComputePass::GetGroupCount(m_Height, s_GroupSize), 1,
                 pushConstants
             );
+
             SetState(commandBuffer, m_Reflections, nvrhi::ResourceStates::ShaderResource);
         }
     }

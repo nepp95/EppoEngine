@@ -705,6 +705,7 @@ TEST(Renderer, TemporalAntiAliasing_JitterStaysInsidePixelAndCentersOverCycle)
 
     glm::vec2 sum(0.0f);
     std::set<std::pair<float, float>> distinct;
+
     for (uint32_t frame = 0; frame < 8; frame++)
     {
         const glm::vec2 pixels = TemporalAntiAliasingRenderer::GetJitter(frame, width, height) / pixelSize;
@@ -762,6 +763,7 @@ TEST(Renderer, SceneRenderer_TemporalAntiAliasingProducesPartialEdgeCoverage)
         scene->GetAntiAliasingSettings().Mode = mode;
         const Ref<SceneRenderer> sceneRenderer =
             CreateRef<SceneRenderer>(scene, SceneRendererSpecification{ .Width = size, .Height = size });
+
         ctx.AdvanceFrames(
             12,
             [&](float)
@@ -775,6 +777,7 @@ TEST(Renderer, SceneRenderer_TemporalAntiAliasingProducesPartialEdgeCoverage)
         const float inside = ReadPixel(image, { static_cast<int32_t>(size / 2), static_cast<int32_t>(size / 2) }).g;
 
         uint32_t partial = 0;
+
         for (int32_t y = 0; y < static_cast<int32_t>(size); y++)
         {
             for (int32_t x = 0; x < static_cast<int32_t>(size); x++)
@@ -784,6 +787,7 @@ TEST(Renderer, SceneRenderer_TemporalAntiAliasingProducesPartialEdgeCoverage)
                     partial++;
             }
         }
+
         return partial;
     };
 
@@ -849,6 +853,7 @@ TEST(Renderer, SceneRenderer_ScreenSpaceReflectionsMirrorSceneInFloor)
         scene->GetReflectionSettings().Enabled = reflections;
         const Ref<SceneRenderer> sceneRenderer =
             CreateRef<SceneRenderer>(scene, SceneRendererSpecification{ .Width = size, .Height = size });
+
         ctx.AdvanceFrames(
             4,
             [&](float)
@@ -856,6 +861,7 @@ TEST(Renderer, SceneRenderer_ScreenSpaceReflectionsMirrorSceneInFloor)
                 scene->OnRenderEditor(sceneRenderer, camera);
             }
         );
+
         return ReadRgba8(sceneRenderer->GetFinalImage());
     };
 

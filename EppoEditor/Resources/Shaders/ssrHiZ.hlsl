@@ -37,10 +37,12 @@ void CSMain(const uint3 dispatchId : SV_DispatchThreadID)
     const uint2 last = min(((dispatchId.xy + 1) * uPC.SourceSize + uPC.DestinationSize - 1) / uPC.DestinationSize, uPC.SourceSize);
 
     float closest = 1.0;
+
     for (uint y = first.y; y < last.y; y++)
     {
         for (uint x = first.x; x < last.x; x++)
             closest = min(closest, source.Load(int3(x, y, 0)));
     }
+
     destination[dispatchId.xy] = closest;
 }

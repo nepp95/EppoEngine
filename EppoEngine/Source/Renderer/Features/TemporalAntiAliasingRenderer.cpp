@@ -14,12 +14,14 @@ namespace Eppo
         {
             float result = 0.0f;
             float fraction = 1.0f;
+
             while (index > 0)
             {
                 fraction /= static_cast<float>(base);
                 result += fraction * static_cast<float>(index % base);
                 index /= base;
             }
+
             return result;
         }
     }
@@ -43,6 +45,7 @@ namespace Eppo
             .IsStorage = true,
             .DebugName = "Image TAA History",
         };
+
         m_History = Image::Create(spec);
 
         spec.DebugName = "Image TAA Output";
@@ -55,6 +58,7 @@ namespace Eppo
         // History from before TAA was switched off would be stale.
         if (!enabled)
             m_HasHistory = false;
+
         m_Enabled = enabled;
     }
 
@@ -115,6 +119,7 @@ namespace Eppo
         m_ResolvePass->SetInput(0, 1, context.FrameUB);
         m_ResolvePass->SetInput(0, 0, context.ExposureSB);
         m_ResolvePass->Bake();
+
         m_ResolvePass->Dispatch(
             commandBuffer, ComputePass::GetGroupCount(m_Width, s_GroupSize), ComputePass::GetGroupCount(m_Height, s_GroupSize), 1,
             pushConstants
