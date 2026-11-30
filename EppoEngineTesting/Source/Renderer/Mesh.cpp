@@ -28,44 +28,43 @@ namespace
     auto WriteTangentMesh(const Testing::TempDir& tempDir, const TangentFixture fixture) -> std::filesystem::path
     {
         const bool hasTangents = fixture == TangentFixture::Imported;
-        const std::string name = hasTangents ? "ImportedTangents.gltf"
-            : fixture == TangentFixture::Generated ? "GeneratedTangents.gltf" : "DegenerateTextureCoordinates.gltf";
+        const std::string name = hasTangents       ? "ImportedTangents.gltf"
+            : fixture == TangentFixture::Generated ? "GeneratedTangents.gltf"
+                                                   : "DegenerateTextureCoordinates.gltf";
         const std::filesystem::path path = tempDir.File(name);
 
         const std::string data = hasTangents
             ? "AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/"
               "AAAAAAAAAAAAAIA/AAAAAAAAgD8AAAAAAACAvwAAAAAAAIA/AAAAAAAAgL8AAAAAAACAPwAAAAAAAIC/AAABAAIA"
             : fixture == TangentFixture::Generated
-                ? "AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/"
-                  "AAAAAAAAAAAAAIA/AAABAAIA"
-                : "AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAA"
-                  "AAAAAAAAAAAAAAAAAAABAAIA";
+            ? "AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/"
+              "AAAAAAAAAAAAAIA/AAABAAIA"
+            : "AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAA"
+              "AAAAAAAAAAAAAAAAAAABAAIA";
         const std::string tangentAttribute = hasTangents ? R"(, "TANGENT": 3)" : "";
         const uint32_t indexAccessor = hasTangents ? 4u : 3u;
         const uint32_t byteLength = hasTangents ? 150u : 102u;
-        const std::string bufferViews = hasTangents
-            ? R"([
+        const std::string bufferViews = hasTangents ? R"([
                 { "buffer": 0, "byteOffset": 0, "byteLength": 36 },
                 { "buffer": 0, "byteOffset": 36, "byteLength": 36 },
                 { "buffer": 0, "byteOffset": 72, "byteLength": 24 },
                 { "buffer": 0, "byteOffset": 96, "byteLength": 48 },
                 { "buffer": 0, "byteOffset": 144, "byteLength": 6 }
             ])"
-            : R"([
+                                                    : R"([
                 { "buffer": 0, "byteOffset": 0, "byteLength": 36 },
                 { "buffer": 0, "byteOffset": 36, "byteLength": 36 },
                 { "buffer": 0, "byteOffset": 72, "byteLength": 24 },
                 { "buffer": 0, "byteOffset": 96, "byteLength": 6 }
             ])";
-        const std::string accessors = hasTangents
-            ? R"([
+        const std::string accessors = hasTangents ? R"([
                 { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0] },
                 { "bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3" },
                 { "bufferView": 2, "componentType": 5126, "count": 3, "type": "VEC2" },
                 { "bufferView": 3, "componentType": 5126, "count": 3, "type": "VEC4" },
                 { "bufferView": 4, "componentType": 5123, "count": 3, "type": "SCALAR" }
             ])"
-            : R"([
+                                                  : R"([
                 { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0] },
                 { "bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3" },
                 { "bufferView": 2, "componentType": 5126, "count": 3, "type": "VEC2" },
@@ -80,17 +79,22 @@ namespace
             "meshes": [{
                 "name": "Triangle",
                 "primitives": [{
-                    "attributes": { "POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2)")
-            + tangentAttribute + R"( },
-                    "indices": )" + std::to_string(indexAccessor) + R"(
+                    "attributes": { "POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2)") +
+            tangentAttribute + R"( },
+                    "indices": )" +
+            std::to_string(indexAccessor) + R"(
                 }]
             }],
             "buffers": [{
-                "byteLength": )" + std::to_string(byteLength) + R"(,
-                "uri": "data:application/octet-stream;base64,)" + data + R"("
+                "byteLength": )" +
+            std::to_string(byteLength) + R"(,
+                "uri": "data:application/octet-stream;base64,)" +
+            data + R"("
             }],
-            "bufferViews": )" + bufferViews + R"(,
-            "accessors": )" + accessors + R"(
+            "bufferViews": )" +
+            bufferViews + R"(,
+            "accessors": )" +
+            accessors + R"(
         })";
 
         EP_REQUIRE(FS::WriteText(path, source, true));
@@ -101,13 +105,15 @@ namespace
     {
         const auto device = DeviceManager::Get()->GetDevice();
         const uint64_t size = vertexBuffer->GetSize();
-        const auto readbackBuffer = device->createBuffer(nvrhi::BufferDesc{
-            .byteSize = size,
-            .debugName = "Mesh tangent test readback",
-            .initialState = nvrhi::ResourceStates::CopyDest,
-            .keepInitialState = true,
-            .cpuAccess = nvrhi::CpuAccessMode::Read,
-        });
+        const auto readbackBuffer = device->createBuffer(
+            nvrhi::BufferDesc{
+                .byteSize = size,
+                .debugName = "Mesh tangent test readback",
+                .initialState = nvrhi::ResourceStates::CopyDest,
+                .keepInitialState = true,
+                .cpuAccess = nvrhi::CpuAccessMode::Read,
+            }
+        );
         const auto commandList = device->createCommandList();
 
         commandList->open();
@@ -135,10 +141,10 @@ namespace
         return ReadVertices(mesh.GetSubmeshes().front().VertexBuffer);
     }
 
-	auto WriteNestedTransformMesh(const Testing::TempDir& tempDir) -> std::filesystem::path
-	{
-		const std::filesystem::path path = tempDir.File("NestedTransform.gltf");
-		const std::string source = R"({
+    auto WriteNestedTransformMesh(const Testing::TempDir& tempDir) -> std::filesystem::path
+    {
+        const std::filesystem::path path = tempDir.File("NestedTransform.gltf");
+        const std::string source = R"({
 			"asset": { "version": "2.0" },
 			"scene": 0,
 			"scenes": [
@@ -207,9 +213,9 @@ namespace
 			]
 		})";
 
-		FS::WriteText(path, source, true);
-		return path;
-	}
+        FS::WriteText(path, source, true);
+        return path;
+    }
 
     auto WriteTexturedMesh(const Testing::TempDir& tempDir) -> std::filesystem::path
     {
@@ -384,7 +390,7 @@ namespace
 
 TEST(Renderer, Material_DefaultTextureHandlesProduceInvalidIndices)
 {
-	const Material material;
+    const Material material;
 
     for (const auto& texture : material.Textures)
     {
@@ -395,10 +401,10 @@ TEST(Renderer, Material_DefaultTextureHandlesProduceInvalidIndices)
 
 TEST(Renderer, Material_SharedTextureHandleProducesSameGlobalIndex)
 {
-	const auto handle = CreateRef<BindlessHandle>();
-	handle->Index = 42;
+    const auto handle = CreateRef<BindlessHandle>();
+    handle->Index = 42;
 
-	Material first;
+    Material first;
     first.GetTexture(MaterialTextureSlot::BaseColor).Image = handle;
     Material second;
     second.GetTexture(MaterialTextureSlot::BaseColor).Image = handle;
@@ -454,23 +460,23 @@ TEST(Renderer, Mesh_DegenerateTextureCoordinatesReceiveFallbackTangents)
 
 TEST(Renderer, Mesh_LoadingSceneHierarchyAccumulatesMatrixAndTrsTransforms)
 {
-	if (!Testing::AppHarness::IsAvailable())
-		return;
+    if (!Testing::AppHarness::IsAvailable())
+        return;
 
-	const Testing::TempDir tempDir;
-	const Mesh mesh(WriteNestedTransformMesh(tempDir).string());
+    const Testing::TempDir tempDir;
+    const Mesh mesh(WriteNestedTransformMesh(tempDir).string());
 
-	EP_REQUIRE_EQ(1u, static_cast<uint32_t>(mesh.GetSubmeshes().size()));
+    EP_REQUIRE_EQ(1u, static_cast<uint32_t>(mesh.GetSubmeshes().size()));
 
-	const glm::mat4 rootTransform = glm::rotate(glm::mat4(1.0f), -glm::half_pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f));
-	const glm::mat4 nodeTransform = glm::translate(glm::mat4(1.0f), glm::vec3(2.0f, 3.0f, 4.0f))
-		* glm::scale(glm::mat4(1.0f), glm::vec3(2.0f, 1.0f, 1.0f));
-	const glm::mat4 expectedTransform = rootTransform * nodeTransform;
-	const glm::mat4& actualTransform = mesh.GetSubmeshes().front().LocalTransform;
-	for (int column = 0; column < 4; column++)
-		CHECK_VEC4_CLOSE(expectedTransform[column], actualTransform[column], 0.0001f);
-	CHECK_VEC3_CLOSE(glm::vec3(2.0f, 4.0f, -4.0f), mesh.GetBounds().Min, 0.0001f);
-	CHECK_VEC3_CLOSE(glm::vec3(4.0f, 4.0f, -3.0f), mesh.GetBounds().Max, 0.0001f);
+    const glm::mat4 rootTransform = glm::rotate(glm::mat4(1.0f), -glm::half_pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f));
+    const glm::mat4 nodeTransform =
+        glm::translate(glm::mat4(1.0f), glm::vec3(2.0f, 3.0f, 4.0f)) * glm::scale(glm::mat4(1.0f), glm::vec3(2.0f, 1.0f, 1.0f));
+    const glm::mat4 expectedTransform = rootTransform * nodeTransform;
+    const glm::mat4& actualTransform = mesh.GetSubmeshes().front().LocalTransform;
+    for (int column = 0; column < 4; column++)
+        CHECK_VEC4_CLOSE(expectedTransform[column], actualTransform[column], 0.0001f);
+    CHECK_VEC3_CLOSE(glm::vec3(2.0f, 4.0f, -4.0f), mesh.GetBounds().Min, 0.0001f);
+    CHECK_VEC3_CLOSE(glm::vec3(4.0f, 4.0f, -3.0f), mesh.GetBounds().Max, 0.0001f);
 }
 
 TEST(Renderer, Mesh_EmbeddedImageLoadsAndAssignsMaterialHandle)
@@ -526,6 +532,35 @@ TEST(Renderer, Mesh_GltfMaterial_ImportsAlphaModeCutoffAndDoubleSided)
     EXPECT_EQ(MaterialAlphaMode::Blend, blend->AlphaMode);
     EXPECT_NEAR(0.21f, blend->AlphaCutoff, 0.0001f);
     EXPECT_FALSE(blend->DoubleSided);
+}
+
+TEST(Renderer, Mesh_GltfMaterial_IgnoresOutOfRangeExtensionTextureIndices)
+{
+    if (!Testing::AppHarness::IsAvailable())
+        return;
+
+    // Extension texture indices are raw JSON values the loader does not check; this file has no textures at all.
+    const Testing::TempDir tempDir;
+    const std::filesystem::path path = tempDir.File("BadTextureIndices.gltf");
+    std::string source = FS::ReadText(WriteExtensionMaterialMesh(tempDir));
+    const std::string clearcoat = R"("KHR_materials_clearcoat": { "clearcoatFactor": 0.8, "clearcoatRoughnessFactor": 0.15 })";
+    const size_t position = source.find(clearcoat);
+    EP_REQUIRE(position != std::string::npos);
+    source.replace(
+        position, clearcoat.size(),
+        R"("KHR_materials_clearcoat": { "clearcoatFactor": 0.8, "clearcoatTexture": { "index": 99 }, "clearcoatRoughnessTexture": { "index": -3 } })"
+    );
+    EP_REQUIRE(FS::WriteText(path, source, true));
+
+    const Mesh mesh(path.string());
+    EP_REQUIRE(mesh.IsValid());
+
+    const Ref<Material>& coated = mesh.GetMaterial(0);
+    EP_REQUIRE(coated != nullptr);
+    EXPECT_NEAR(0.8f, coated->ClearcoatFactor, 1e-5f);
+    EXPECT_EQ(-1, coated->GetTexture(MaterialTextureSlot::Clearcoat).GetImageIndex());
+    EXPECT_EQ(nullptr, coated->GetTexture(MaterialTextureSlot::Clearcoat).Sampler);
+    EXPECT_EQ(nullptr, coated->GetTexture(MaterialTextureSlot::ClearcoatRoughness).Sampler);
 }
 
 TEST(Renderer, Mesh_GltfMaterial_ImportsKhrMaterialExtensions)

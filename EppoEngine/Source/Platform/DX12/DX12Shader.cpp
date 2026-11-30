@@ -95,8 +95,7 @@ namespace Eppo
         if (FAILED(DxcCreateInstance(CLSID_DxcUtils, IID_PPV_ARGS(&utils))) ||
             FAILED(DxcCreateInstance(CLSID_DxcContainerReflection, IID_PPV_ARGS(&container))) ||
             FAILED(utils->CreateBlob(bytes.data(), static_cast<uint32_t>(bytes.size()), DXC_CP_ACP, &blob)) ||
-            FAILED(container->Load(blob.Get())) ||
-            FAILED(container->FindFirstPartKind(DXC_PART_DXIL, &part)) ||
+            FAILED(container->Load(blob.Get())) || FAILED(container->FindFirstPartKind(DXC_PART_DXIL, &part)) ||
             FAILED(container->GetPartReflection(part, IID_PPV_ARGS(&reflection))))
         {
             Log::Error("Could not reflect shader '{}'!", m_Specification.Name);
@@ -229,12 +228,23 @@ namespace Eppo
                 if (bindingExists)
                     continue;
 
+                // Typed buffers (Buffer<T> / RWBuffer<T>) share their input type with textures; only the dimension tells
+                // them apart.
+                nvrhi::ResourceType bindingType = resourceType;
+                if (resource.Dimension == D3D_SRV_DIMENSION_BUFFER)
+                {
+                    if (resourceType == nvrhi::ResourceType::Texture_UAV)
+                        bindingType = nvrhi::ResourceType::TypedBuffer_UAV;
+                    else if (resourceType == nvrhi::ResourceType::Texture_SRV)
+                        bindingType = nvrhi::ResourceType::TypedBuffer_SRV;
+                }
+
                 ShaderResourceBinding& shaderResource = m_ShaderResources[set].emplace_back();
                 shaderResource.Name = resource.Name;
                 shaderResource.Binding = binding;
                 shaderResource.ArraySize = resource.BindCount == 0 ? 1 : resource.BindCount;
                 shaderResource.Stage = type;
-                shaderResource.Type = resourceType;
+                shaderResource.Type = bindingType;
 
                 Log::Info("\t\tName: {}", shaderResource.Name);
                 Log::Info("\t\tBinding: {} (set: {})", shaderResource.Binding, set);

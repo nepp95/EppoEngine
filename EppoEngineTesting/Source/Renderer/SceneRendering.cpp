@@ -636,6 +636,65 @@ TEST(Renderer, SceneRenderer_DirectionalShadowDarkensReceiverAndSurvivesResize)
     EXPECT_TRUE(Testing::AppHarness::Get()->IsRunning());
 }
 
+// A point light beside a box on a floor: the floor behind the box must be in shadow, while the box's face towards the
+// light must not shadow itself.
+TEST(Renderer, SceneRenderer_PointLightShadowDarkensReceiverButNotLitFace)
+{
+    Testing::TestContext ctx;
+    if (!ctx.IsAvailable())
+        return;
+
+    PrimitiveProjectFixture project;
+    const Ref<Scene> scene = ctx.GetScene();
+    UseCalibratedCamera(scene);
+    scene->GetEnvironmentSettings().ZenithColor = glm::vec3(0.0f);
+    scene->GetEnvironmentSettings().HorizonColor = glm::vec3(0.0f);
+    scene->GetEnvironmentSettings().GroundColor = glm::vec3(0.0f);
+    scene->GetEnvironmentSettings().Intensity = 0.0f;
+    scene->GetBloomSettings().Intensity = 0.0f;
+
+    Entity floor = scene->CreateEntity("Floor");
+    floor.AddComponent<MeshComponent>().MeshHandle = static_cast<uint64_t>(MeshPrimitiveType::Cube);
+    floor.GetComponent<TransformComponent>().Translation = { 0.0f, -0.05f, 0.0f };
+    floor.GetComponent<TransformComponent>().Scale = { 4.0f, 0.05f, 4.0f };
+
+    Entity box = scene->CreateEntity("Box");
+    box.AddComponent<MeshComponent>().MeshHandle = static_cast<uint64_t>(MeshPrimitiveType::Cube);
+    box.GetComponent<TransformComponent>().Translation = { 0.0f, 0.5f, 0.0f };
+    box.GetComponent<TransformComponent>().Scale = glm::vec3(0.25f, 0.5f, 0.25f);
+
+    Entity lamp = scene->CreateEntity("Lamp");
+    lamp.GetComponent<TransformComponent>().Translation = { 1.5f, 0.8f, 1.0f };
+    auto& light = lamp.AddComponent<PointLightComponent>();
+    light.Intensity = 30.0f * s_PointLightScale;
+    light.Range = 10.0f;
+
+    constexpr uint32_t size = 128u;
+    const Ref<SceneRenderer> sceneRenderer = CreateRef<SceneRenderer>(scene, SceneRendererSpecification{ .Width = size, .Height = size });
+    EditorCamera camera(glm::vec3(0.0f, 3.5f, 4.5f), -35.0f, -90.0f);
+    camera.SetViewportSize(size, size);
+
+    ctx.AdvanceFrames(
+        3,
+        [&](float)
+        {
+            scene->OnRenderEditor(sceneRenderer, camera);
+        }
+    );
+    const Rgba8Readback readback = ReadRgba8(sceneRenderer->GetFinalImage());
+
+    // The ray from the light through the box's center reaches the floor at (-1.5, 0, -1). A point at the same distance from
+    // the light on the open side would be lit exactly as brightly without the box.
+    const float shadowedFloor = AverageLuminance(readback, ProjectToPixel(camera, glm::vec3(-1.5f, 0.001f, -1.0f), size, size), 1);
+    const float openFloor = AverageLuminance(readback, ProjectToPixel(camera, glm::vec3(1.5f, 0.001f, -2.6f), size, size), 1);
+    // The box's front face, which faces the light.
+    const float litFace = AverageLuminance(readback, ProjectToPixel(camera, glm::vec3(0.0f, 0.5f, 0.251f), size, size), 1);
+
+    EXPECT_GT(openFloor, 0.1f);
+    EXPECT_LT(shadowedFloor, openFloor * 0.3f);
+    EXPECT_GT(litFace, 0.1f);
+}
+
 TEST(Renderer, SceneRenderer_AlphaMaskMatchesGeometryAndDirectionalShadow)
 {
     Testing::TestContext ctx;
