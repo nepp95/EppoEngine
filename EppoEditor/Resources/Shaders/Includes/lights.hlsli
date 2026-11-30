@@ -103,7 +103,6 @@ bool SampleDirectionalCascade(
     const float slope = 1.0 - saturate(dot(N, L));
     const float normalOffset = cascadeData.WorldUnitsPerTexel * shadow.NormalBiasTexels * slope;
     const float4 lightClip = mul(cascadeData.LightViewProjection, float4(worldPosition + N * normalOffset, 1.0));
-
     if (lightClip.w <= 0.0)
         return false;
 
@@ -171,6 +170,7 @@ float DirectionalShadow(
         return 1.0;
 
     uint cascade = 0;
+
     while (cascade + 1 < SHADOW_CASCADE_COUNT && viewDepth > shadow.Cascades[cascade].SplitDistance)
         cascade++;
 

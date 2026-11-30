@@ -161,7 +161,6 @@ void CSMain(const uint3 dispatchId : SV_DispatchThreadID)
     const float4 previousClip = mul(uFrame.PreviousViewProjection, float4(world, 1.0));
     const float2 previousUv = NdcToUv(previousClip.xy / previousClip.w + uFrame.Jitter);
     const float2 historyUv = uv + (previousUv - closestUv);
-
     if (previousClip.w <= 0.0 || any(historyUv < 0.0) || any(historyUv > 1.0))
     {
         output[pixel] = float4(Decompress(filtered), 1.0);
@@ -186,7 +185,6 @@ void CSMain(const uint3 dispatchId : SV_DispatchThreadID)
     // Blend; both inputs are already luminance-compressed, so a plain lerp is the Karis-weighted average.
     float3 result = lerp(history, filtered, uPC.CurrentWeight);
     result = Decompress(result);
-
     if (any(isnan(result)) || any(isinf(result)))
         result = centerColor;
 

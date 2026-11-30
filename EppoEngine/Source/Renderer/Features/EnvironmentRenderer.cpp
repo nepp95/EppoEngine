@@ -235,7 +235,6 @@ namespace Eppo
         {
             const auto& project = Project::GetActive();
             skybox = project ? project->GetAssetManager()->GetOrLoadAsset<Image>(sky.SkyboxHandle) : nullptr;
-
             if (!skybox)
             {
                 // Bake the gradient instead and remember the request, so the failure is not retried every frame.
