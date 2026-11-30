@@ -65,6 +65,7 @@ namespace Eppo
             .IsStorage = true,
             .DebugName = "Image GTAO",
         };
+
         m_RawOcclusion = Image::Create(occlusionSpec);
         m_Occlusion = Image::Create(occlusionSpec);
     }
@@ -94,6 +95,7 @@ namespace Eppo
             static_cast<void>(m_ViewDepth->GetBindlessIndex(nvrhi::TextureSubresourceSet(mip, 1, 0, 1)));
             static_cast<void>(m_ViewDepth->GetBindlessStorageIndex(mip));
         }
+
         static_cast<void>(m_ViewDepth->GetBindlessIndex());
 
         for (const auto& image : { m_RawOcclusion, m_Occlusion })
@@ -140,6 +142,7 @@ namespace Eppo
                 const bool linearize = mip == 0;
                 if (!linearize)
                     SetMipState(commandBuffer, m_ViewDepth, mip - 1, nvrhi::ResourceStates::ShaderResource);
+
                 SetMipState(commandBuffer, m_ViewDepth, mip, nvrhi::ResourceStates::UnorderedAccess);
 
                 const PushConstants pushConstants{
@@ -195,6 +198,7 @@ namespace Eppo
             m_MainPass->Bake();
 
             SetState(commandBuffer, m_Occlusion, nvrhi::ResourceStates::UnorderedAccess);
+
             m_MainPass->Dispatch(
                 commandBuffer, ComputePass::GetGroupCount(m_Width, s_GroupSize), ComputePass::GetGroupCount(m_Height, s_GroupSize), 1,
                 pushConstants

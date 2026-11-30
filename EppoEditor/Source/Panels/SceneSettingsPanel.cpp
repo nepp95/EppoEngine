@@ -115,6 +115,7 @@ namespace Eppo
         int quality = static_cast<int>(ambientOcclusion.Quality);
         if (ImGui::Combo("Quality", &quality, "Low\0Medium\0High\0Ultra\0"))
             ambientOcclusion.Quality = static_cast<AmbientOcclusionQuality>(quality);
+
         ImGui::DragFloat("Radius (m)", &ambientOcclusion.Radius, 0.01f, 0.05f, 10.0f, "%.2f");
         ImGui::SliderFloat("Falloff", &ambientOcclusion.Falloff, 0.05f, 1.0f, "%.2f");
         ImGui::DragFloat("Power", &ambientOcclusion.Power, 0.01f, 0.5f, 4.0f, "%.2f");

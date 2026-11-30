@@ -362,6 +362,7 @@ namespace Eppo
             ambientOcclusion.Radius = aoJson.value("Radius", ambientOcclusion.Radius);
             ambientOcclusion.Falloff = aoJson.value("Falloff", ambientOcclusion.Falloff);
             ambientOcclusion.Intensity = aoJson.value("Intensity", ambientOcclusion.Intensity);
+
             if (std::string_view(ambientOcclusionKey) == "AmbientOcclusion")
             {
                 ambientOcclusion.Power = aoJson.value("Power", ambientOcclusion.Power);

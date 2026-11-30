@@ -103,6 +103,7 @@ namespace Eppo
         m_ShadowUB = CreateRef<UniformBuffer>(sizeof(ShadowData), "UniformBuffer Shadow Data");
 
         const auto& renderer = DeviceManager::Get()->GetRenderer();
+
         m_PointSampler = renderer->GetSampler(
             SamplerSpecification{
                 .AddressModeU = nvrhi::SamplerAddressMode::Clamp,
@@ -113,6 +114,7 @@ namespace Eppo
                 .MipFilter = false,
             }
         );
+
         // Bilinear comparison: each tap already filters a 2x2 footprint.
         m_ComparisonSampler = renderer->GetSampler(
             SamplerSpecification{
@@ -258,10 +260,12 @@ namespace Eppo
         // Both images are accessed bindlessly, so their states are set by hand.
         commandList->setTextureState(depth->GetTexture(), nvrhi::AllSubresources, nvrhi::ResourceStates::ShaderResource);
         commandList->setTextureState(m_ContactShadows->GetTexture(), nvrhi::AllSubresources, nvrhi::ResourceStates::UnorderedAccess);
+
         m_ContactShadowPass->Dispatch(
             commandBuffer, ComputePass::GetGroupCount(m_ContactShadows->GetWidth(), 8),
             ComputePass::GetGroupCount(m_ContactShadows->GetHeight(), 8), 1, pushConstants
         );
+
         commandList->setTextureState(m_ContactShadows->GetTexture(), nvrhi::AllSubresources, nvrhi::ResourceStates::ShaderResource);
     }
 

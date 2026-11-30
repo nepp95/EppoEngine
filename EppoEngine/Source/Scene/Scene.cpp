@@ -802,6 +802,7 @@ namespace Eppo
         {
             const auto& lightComponent = view.get<DirectionalLightComponent>(entity);
             const glm::vec3 direction = GetWorldRotation(Entity(entity, this)) * glm::vec3(0.0f, -1.0f, 0.0f);
+
             sceneRenderer->SubmitDirectionalLight(
                 direction, lightComponent.Color, lightComponent.Intensity, lightComponent.AngularDiameter
             );

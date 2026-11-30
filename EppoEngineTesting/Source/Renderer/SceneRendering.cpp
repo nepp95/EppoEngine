@@ -679,6 +679,7 @@ TEST(Renderer, SceneRenderer_AmbientOcclusionDarkensContactCreaseOnly)
                 scene->OnRenderEditor(sceneRenderer, camera);
             }
         );
+
         return ReadRgba8(sceneRenderer->GetFinalImage());
     };
 

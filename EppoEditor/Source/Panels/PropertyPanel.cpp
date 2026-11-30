@@ -290,6 +290,7 @@ namespace Eppo
 
                 if (component.Intensity < 0.0f)
                     component.Intensity = 0.0f;
+
                 ImGui::DragFloat("Angular diameter", &component.AngularDiameter, 0.01f, 0.0f, 10.0f, "%.2f deg");
                 ImGui::SetItemTooltip("Apparent size of the light source; the sun is ~0.53 deg. Larger values soften shadows faster.");
             }
