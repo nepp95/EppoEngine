@@ -342,17 +342,17 @@ namespace Eppo
             {
                 auto& c = entity["DirectionalLightComponent"];
                 auto& nc = newEntity.AddComponent<DirectionalLightComponent>();
-                nc.Color = c["Color"].get<glm::vec3>();
-                nc.Intensity = c["Intensity"].get<float>();
+                nc.Color = c.value("Color", nc.Color);
+                nc.Intensity = c.value("Intensity", nc.Intensity);
             }
 
             if (entity.contains("PointLightComponent"))
             {
                 auto& c = entity["PointLightComponent"];
                 auto& nc = newEntity.AddComponent<PointLightComponent>();
-                nc.Color = c["Color"].get<glm::vec3>();
-                nc.Intensity = c["Intensity"].get<float>();
-                nc.Range = c["Range"].get<float>();
+                nc.Color = c.value("Color", nc.Color);
+                nc.Intensity = c.value("Intensity", nc.Intensity);
+                nc.Range = c.value("Range", nc.Range);
             }
 
             if (entity.contains("ScriptComponent"))
