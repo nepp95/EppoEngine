@@ -112,7 +112,7 @@ namespace Eppo
 
         m_DfgLut = Image::Create(
             ImageSpecification{
-                .ImageFormat = nvrhi::Format::RG16_FLOAT,
+                .ImageFormat = nvrhi::Format::RGBA16_FLOAT,
                 .Width = s_DfgLutSize,
                 .Height = s_DfgLutSize,
                 .IsRenderTarget = true,

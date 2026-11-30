@@ -7,6 +7,7 @@
 #include "Renderer/Features/AmbientOcclusionRenderer.h"
 #include "Renderer/Features/DrawList.h"
 #include "Renderer/Features/EnvironmentRenderer.h"
+#include "Renderer/Features/ForwardRenderer.h"
 #include "Renderer/Features/PostProcessRenderer.h"
 #include "Renderer/Features/SceneRenderContext.h"
 #include "Renderer/Features/SceneRenderData.h"
@@ -29,8 +30,8 @@ namespace Eppo
     };
 
     // Physically based deferred scene renderer. Per frame:
-    //   environment bake (when the sky changed) -> shadow maps -> G-buffer -> ambient occlusion -> deferred lighting
-    //   -> sky -> exposure metering -> bloom -> tonemap -> debug wireframes
+    //   environment bake (when the sky changed) -> shadow maps -> G-buffer -> contact shadows, ambient occlusion
+    //   -> deferred lighting -> sky -> forward transparency -> exposure metering -> bloom -> tonemap -> debug wireframes
     // Lighting uses photometric units (lux, lumens, cd/m2) and is pre-exposed by the camera exposure, see
     // Includes/common.hlsli. The individual stages live in Renderer/Features.
     class SceneRenderer
@@ -103,6 +104,7 @@ namespace Eppo
         ScopedPtr<ShadowRenderer> m_ShadowRenderer;
         ScopedPtr<AmbientOcclusionRenderer> m_AmbientOcclusionRenderer;
         ScopedPtr<EnvironmentRenderer> m_EnvironmentRenderer;
+        ScopedPtr<ForwardRenderer> m_ForwardRenderer;
         ScopedPtr<PostProcessRenderer> m_PostProcessRenderer;
 
         // Passes owned directly

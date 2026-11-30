@@ -31,7 +31,10 @@ static const uint MATERIAL_TEXTURE_CLEARCOAT = 5;
 static const uint MATERIAL_TEXTURE_CLEARCOAT_ROUGHNESS = 6;
 static const uint MATERIAL_TEXTURE_SPECULAR = 7;
 static const uint MATERIAL_TEXTURE_SPECULAR_COLOR = 8;
-static const uint MATERIAL_TEXTURE_COUNT = 9;
+static const uint MATERIAL_TEXTURE_TRANSMISSION = 9;
+static const uint MATERIAL_TEXTURE_SHEEN_COLOR = 10;
+static const uint MATERIAL_TEXTURE_SHEEN_ROUGHNESS = 11;
+static const uint MATERIAL_TEXTURE_COUNT = 12;
 
 static const uint MATERIAL_ALPHA_MODE_MASK = 0x3u;
 static const uint MATERIAL_ALPHA_MODE_OPAQUE = 0u;
@@ -48,7 +51,6 @@ struct MaterialTextureRef
 struct MaterialData
 {
     MaterialTextureRef Textures[MATERIAL_TEXTURE_COUNT];
-    uint2 Padding0;
     float4 BaseColor;
     float3 Emissive; // emissive factor * KHR_materials_emissive_strength
     float Metallic;
@@ -62,6 +64,13 @@ struct MaterialData
     float Clearcoat; // KHR_materials_clearcoat
     float ClearcoatRoughness;
     uint Flags; // bits 0-1 alpha mode, bit 2 double sided
+    float3 SheenColor; // KHR_materials_sheen
+    float SheenRoughness;
+    float Transmission; // KHR_materials_transmission
+    // Scalars, not a float3: std430 would align a float3 to 16 bytes and grow the stride past the C++ struct.
+    float Padding0;
+    float Padding1;
+    float Padding2;
 };
 
 bool HasMaterialTexture(const MaterialData material, const uint slot)

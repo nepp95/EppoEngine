@@ -127,6 +127,13 @@ namespace Eppo
             set(MaterialTextureSlot::Specular, GetTextureIndex(specular, "specularTexture"));
             set(MaterialTextureSlot::SpecularColor, GetTextureIndex(specular, "specularColorTexture"));
 
+            const tg3_value* transmission = FindExtension(material.ext, "KHR_materials_transmission");
+            set(MaterialTextureSlot::Transmission, GetTextureIndex(transmission, "transmissionTexture"));
+
+            const tg3_value* sheen = FindExtension(material.ext, "KHR_materials_sheen");
+            set(MaterialTextureSlot::SheenColor, GetTextureIndex(sheen, "sheenColorTexture"));
+            set(MaterialTextureSlot::SheenRoughness, GetTextureIndex(sheen, "sheenRoughnessTexture"));
+
             return indices;
         }
 
@@ -134,7 +141,7 @@ namespace Eppo
         auto IsColorTexture(const MaterialTextureSlot slot) -> bool
         {
             return slot == MaterialTextureSlot::BaseColor || slot == MaterialTextureSlot::Emissive ||
-                slot == MaterialTextureSlot::SpecularColor;
+                slot == MaterialTextureSlot::SpecularColor || slot == MaterialTextureSlot::SheenColor;
         }
 
         auto GetSamplerAddressMode(const int32_t wrapMode) -> nvrhi::SamplerAddressMode
@@ -583,6 +590,13 @@ namespace Eppo
             const tg3_value* clearcoat = FindExtension(material.ext, "KHR_materials_clearcoat");
             newMat->ClearcoatFactor = GetNumber(clearcoat, "clearcoatFactor", 0.0f);
             newMat->ClearcoatRoughnessFactor = GetNumber(clearcoat, "clearcoatRoughnessFactor", 0.0f);
+
+            const tg3_value* transmission = FindExtension(material.ext, "KHR_materials_transmission");
+            newMat->TransmissionFactor = GetNumber(transmission, "transmissionFactor", 0.0f);
+
+            const tg3_value* sheen = FindExtension(material.ext, "KHR_materials_sheen");
+            newMat->SheenColorFactor = GetVec3(sheen, "sheenColorFactor", glm::vec3(0.0f));
+            newMat->SheenRoughnessFactor = GetNumber(sheen, "sheenRoughnessFactor", 0.0f);
 
             // Images are attached once they finish loading (see ProcessImages); samplers are known now.
             const MaterialTextureIndices textureIndices = GetMaterialTextureIndices(material);

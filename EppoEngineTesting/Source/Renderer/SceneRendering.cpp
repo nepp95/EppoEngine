@@ -693,6 +693,85 @@ TEST(Renderer, SceneRenderer_AmbientOcclusionDarkensContactCreaseOnly)
     EXPECT_NEAR(AverageLuminance(unoccluded, openFloor), AverageLuminance(occluded, openFloor), 0.02f);
 }
 
+// A red emissive quad (a flattened cube) behind a white surface in front of the camera. The front surface is drawn by
+// the forward pass: blended at 50 % coverage it must mix both colors, fully opaque it hides the red, and as a clear
+// transmissive surface it must let the red through.
+TEST(Renderer, SceneRenderer_ForwardPassBlendsAndTransmits)
+{
+    Testing::TestContext ctx;
+    if (!ctx.IsAvailable())
+        return;
+
+    PrimitiveProjectFixture project;
+    const Ref<Scene> scene = ctx.GetScene();
+    UseCalibratedCamera(scene);
+    auto& environment = scene->GetEnvironmentSettings();
+    environment.ZenithColor = glm::vec3(1.0f);
+    environment.HorizonColor = glm::vec3(1.0f);
+    environment.GroundColor = glm::vec3(1.0f);
+    environment.Intensity = 0.5f * s_LightScale;
+    scene->GetBloomSettings().Intensity = 0.0f;
+    scene->GetAmbientOcclusionSettings().Enabled = false;
+
+    const auto& assetManager = Project::GetActive()->GetAssetManager();
+
+    // Background: the cube primitive, emitting red.
+    const Ref<Mesh> backgroundMesh = assetManager->GetOrLoadAsset<Mesh>(static_cast<uint64_t>(MeshPrimitiveType::Cube));
+    EP_REQUIRE(backgroundMesh != nullptr);
+    backgroundMesh->GetMaterial(0)->BaseColor = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+    backgroundMesh->GetMaterial(0)->EmissiveFactor = glm::vec3(0.8f, 0.0f, 0.0f);
+
+    Entity background = scene->CreateEntity("Background");
+    background.AddComponent<MeshComponent>().MeshHandle = static_cast<uint64_t>(MeshPrimitiveType::Cube);
+    background.GetComponent<TransformComponent>().Translation = { 0.0f, 0.0f, -2.0f };
+    background.GetComponent<TransformComponent>().Scale = { 2.0f, 2.0f, 0.05f };
+
+    // Foreground: the sphere primitive, white and rough.
+    const Ref<Mesh> foregroundMesh = assetManager->GetOrLoadAsset<Mesh>(static_cast<uint64_t>(MeshPrimitiveType::Sphere));
+    EP_REQUIRE(foregroundMesh != nullptr);
+    const Ref<Material>& foreground = foregroundMesh->GetMaterial(0);
+    foreground->BaseColor = glm::vec4(1.0f, 1.0f, 1.0f, 0.5f);
+    foreground->Metallic = 0.0f;
+    foreground->Roughness = 1.0f;
+    foreground->AlphaMode = MaterialAlphaMode::Blend;
+
+    Entity sphere = scene->CreateEntity("Foreground");
+    sphere.AddComponent<MeshComponent>().MeshHandle = static_cast<uint64_t>(MeshPrimitiveType::Sphere);
+
+    constexpr uint32_t size = 128u;
+    const Ref<SceneRenderer> sceneRenderer = CreateRef<SceneRenderer>(scene, SceneRendererSpecification{ .Width = size, .Height = size });
+    EditorCamera camera(glm::vec3(0.0f, 0.0f, 4.0f), 0.0f, -90.0f);
+    camera.SetViewportSize(size, size);
+
+    const auto renderCenter = [&]() -> glm::vec3
+    {
+        ctx.AdvanceFrames(
+            3,
+            [&](float)
+            {
+                scene->OnRenderEditor(sceneRenderer, camera);
+            }
+        );
+        return ReadPixel(ReadRgba8(sceneRenderer->GetFinalImage()), { static_cast<int32_t>(size / 2), static_cast<int32_t>(size / 2) });
+    };
+
+    const glm::vec3 blended = renderCenter();
+
+    foreground->BaseColor.a = 1.0f;
+    const glm::vec3 opaque = renderCenter();
+
+    foreground->BaseColor = glm::vec4(1.0f);
+    foreground->AlphaMode = MaterialAlphaMode::Opaque;
+    foreground->TransmissionFactor = 1.0f;
+    foreground->Roughness = 0.1f;
+    const glm::vec3 transmissive = renderCenter();
+
+    // Opaque white hides the red background entirely; half coverage and transmission both reveal it.
+    EXPECT_LT(glm::abs(opaque.r - opaque.g), 0.05f);
+    EXPECT_GT(blended.r, blended.g + 0.1f);
+    EXPECT_GT(transmissive.r, transmissive.g + 0.1f);
+}
+
 TEST(Renderer, SceneRenderer_AlphaMaskMatchesGeometryAndDirectionalShadow)
 {
     Testing::TestContext ctx;
@@ -710,8 +789,7 @@ TEST(Renderer, SceneRenderer_AlphaMaskMatchesGeometryAndDirectionalShadow)
     scene->GetAmbientOcclusionSettings().Enabled = false;
     scene->GetBloomSettings().Intensity = 0.0f;
 
-    const Ref<Mesh> casterMesh =
-        project.Manager()->GetOrLoadAsset<Mesh>(static_cast<uint64_t>(MeshPrimitiveType::Sphere));
+    const Ref<Mesh> casterMesh = project.Manager()->GetOrLoadAsset<Mesh>(static_cast<uint64_t>(MeshPrimitiveType::Sphere));
     EP_REQUIRE(casterMesh != nullptr);
     const Ref<Material>& casterMaterial = casterMesh->GetMaterial(0);
     casterMaterial->AlphaMode = MaterialAlphaMode::Mask;
@@ -735,8 +813,7 @@ TEST(Renderer, SceneRenderer_AlphaMaskMatchesGeometryAndDirectionalShadow)
     sun.GetComponent<TransformComponent>().Rotation.z = glm::radians(30.0f);
 
     constexpr uint32_t size = 256u;
-    const Ref<SceneRenderer> sceneRenderer =
-        CreateRef<SceneRenderer>(scene, SceneRendererSpecification{ .Width = size, .Height = size });
+    const Ref<SceneRenderer> sceneRenderer = CreateRef<SceneRenderer>(scene, SceneRendererSpecification{ .Width = size, .Height = size });
     EditorCamera camera(glm::vec3(0.0f, 5.0f, 16.0f), -32.0f, -90.0f);
     camera.SetViewportSize(size, size);
 
@@ -798,8 +875,7 @@ TEST(Renderer, SceneRenderer_DoubleSidedMaterialRendersFromBothSides)
     triangle.GetComponent<TransformComponent>().Scale = glm::vec3(2.0f);
 
     constexpr uint32_t size = 128u;
-    const Ref<SceneRenderer> sceneRenderer =
-        CreateRef<SceneRenderer>(scene, SceneRendererSpecification{ .Width = size, .Height = size });
+    const Ref<SceneRenderer> sceneRenderer = CreateRef<SceneRenderer>(scene, SceneRendererSpecification{ .Width = size, .Height = size });
     EditorCamera frontCamera(glm::vec3(0.0f, 0.0f, 4.0f), 0.0f, -90.0f);
     EditorCamera backCamera(glm::vec3(0.0f, 0.0f, -4.0f), 0.0f, 90.0f);
     frontCamera.SetViewportSize(size, size);
@@ -863,8 +939,7 @@ TEST(Renderer, SceneRenderer_DirectionalShadowIncludesOffFrustumCasterInOuterCas
     sun.GetComponent<TransformComponent>().Rotation.x = glm::radians(60.0f);
 
     constexpr uint32_t size = 256u;
-    const Ref<SceneRenderer> sceneRenderer =
-        CreateRef<SceneRenderer>(scene, SceneRendererSpecification{ .Width = size, .Height = size });
+    const Ref<SceneRenderer> sceneRenderer = CreateRef<SceneRenderer>(scene, SceneRendererSpecification{ .Width = size, .Height = size });
     EditorCamera camera(glm::vec3(0.0f), 0.0f, -90.0f);
     camera.SetViewportSize(size, size);
 

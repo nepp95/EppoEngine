@@ -281,8 +281,8 @@ namespace Eppo
             context.CommandBuffer, pass->GetStatistics(),
             [&](const Material& material) -> nvrhi::IGraphicsPipeline*
             {
-                // Blended surfaces do not cast shadows.
-                if (material.AlphaMode == MaterialAlphaMode::Blend)
+                // Transparent surfaces do not cast shadows.
+                if (material.IsTransparent())
                     return nullptr;
                 return material.DoubleSided ? doubleSidedPipeline->GetPipeline() : pass->GetPipeline()->GetPipeline();
             },

@@ -25,13 +25,15 @@ namespace Eppo
         command.Transforms.emplace_back(transform);
     }
 
-    auto DrawList::Prepare() -> void
+    auto DrawList::Prepare(const glm::vec3& cameraPosition) -> void
     {
         EP_PROFILE_FN("DrawList::Prepare");
 
         m_InstanceTransforms.clear();
         m_DrawData.clear();
         m_MaterialData.clear();
+        m_TransparentDraws.clear();
+        m_HasTransmission = false;
 
         for (auto& command : m_Commands | std::views::values)
         {
@@ -50,6 +52,29 @@ namespace Eppo
                         }
                     );
                     m_MaterialData.emplace_back(PackMaterial(*primitive.Material));
+
+                    if (!primitive.Material->IsTransparent())
+                        continue;
+
+                    // Transparent primitives are drawn per instance so the forward pass can sort them by distance.
+                    const uint32_t drawIndex = static_cast<uint32_t>(m_DrawData.size() - 1);
+                    const glm::vec3 localCenter =
+                        command.Mesh->GetBounds().IsValid() ? command.Mesh->GetBounds().GetCenter() : glm::vec3(0.0f);
+                    for (uint32_t instance = 0; instance < static_cast<uint32_t>(command.Transforms.size()); instance++)
+                    {
+                        const glm::vec3 worldCenter = glm::vec3(command.Transforms[instance] * glm::vec4(localCenter, 1.0f));
+                        const glm::vec3 toCamera = cameraPosition - worldCenter;
+                        m_TransparentDraws.emplace_back(
+                            TransparentDraw{
+                                .DistanceSquared = glm::dot(toCamera, toCamera),
+                                .Submesh = &submesh,
+                                .Primitive = &primitive,
+                                .DrawIndex = drawIndex,
+                                .InstanceIndex = instance,
+                            }
+                        );
+                    }
+                    m_HasTransmission |= primitive.Material->TransmissionFactor > 0.0f;
                 }
             }
         }
@@ -119,6 +144,58 @@ namespace Eppo
         EP_ASSERT(drawIndex == m_DrawData.size());
     }
 
+    auto DrawList::DrawTransparent(
+        const Ref<RenderCommandBuffer>& commandBuffer, PassStatistics& statistics, const PipelineSelector& selectPipeline,
+        const InstancePushConstantWriter& writePushConstants
+    ) const -> void
+    {
+        const auto& commandList = commandBuffer->GetCommandList();
+        auto& state = commandBuffer->GetGraphicsState();
+
+        // Back to front, so blending composites each surface over everything behind it.
+        std::vector<const TransparentDraw*> order;
+        order.reserve(m_TransparentDraws.size());
+        for (const auto& draw : m_TransparentDraws)
+            order.push_back(&draw);
+        std::ranges::stable_sort(
+            order, std::ranges::greater{},
+            [](const TransparentDraw* draw)
+            {
+                return draw->DistanceSquared;
+            }
+        );
+
+        for (const TransparentDraw* draw : order)
+        {
+            nvrhi::IGraphicsPipeline* pipeline = selectPipeline(*draw->Primitive->Material);
+            if (!pipeline)
+                continue;
+
+            state.vertexBuffers = {
+                nvrhi::VertexBufferBinding{ .buffer = draw->Submesh->VertexBuffer->GetBuffer(), .slot = 0, .offset = 0 }
+            };
+            state.indexBuffer = nvrhi::IndexBufferBinding{ .buffer = draw->Submesh->IndexBuffer->GetBuffer(),
+                                                           .format = nvrhi::Format::R32_UINT,
+                                                           .offset = 0 };
+            state.pipeline = pipeline;
+            commandBuffer->CommitGraphicsState();
+            writePushConstants(commandList, draw->DrawIndex, draw->InstanceIndex);
+
+            const nvrhi::DrawArguments drawArgs{
+                .vertexCount = static_cast<uint32_t>(draw->Primitive->IndexCount),
+                .instanceCount = 1,
+                .startIndexLocation = draw->Primitive->FirstIndex,
+                .startVertexLocation = draw->Primitive->FirstVertex,
+            };
+            commandList->drawIndexed(drawArgs);
+
+            statistics.DrawCalls++;
+            statistics.Instances++;
+            statistics.Vertices += static_cast<uint32_t>(draw->Primitive->VertexCount);
+            statistics.Indices += static_cast<uint32_t>(draw->Primitive->IndexCount);
+        }
+    }
+
     auto DrawList::PackMaterial(const Material& material) -> MaterialData
     {
         MaterialData data{
@@ -135,6 +212,9 @@ namespace Eppo
             .Clearcoat = material.ClearcoatFactor,
             .ClearcoatRoughness = material.ClearcoatRoughnessFactor,
             .Flags = static_cast<uint32_t>(material.AlphaMode) | (material.DoubleSided ? 1u << 2u : 0u),
+            .SheenColor = material.SheenColorFactor,
+            .SheenRoughness = material.SheenRoughnessFactor,
+            .Transmission = material.TransmissionFactor,
         };
 
         for (size_t slot = 0; slot < data.Textures.size(); slot++)

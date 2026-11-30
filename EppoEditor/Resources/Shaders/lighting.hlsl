@@ -21,6 +21,7 @@ Texture2D<float> uDepth : register(t4, space0);
 Texture2D<float> uAmbientOcclusion : register(t5, space0);
 StructuredBuffer<ExposureData> uExposure : register(t6, space0);
 Texture2D<float> uContactShadows : register(t7, space0);
+Texture2D uGBuffer4 : register(t8, space0);
 
 FullscreenVaryings VSMain(const uint vertexID : SV_VertexID)
 {
@@ -36,7 +37,8 @@ float4 PSMain(const FullscreenVaryings input) : SV_Target
     if (depth >= 1.0)
         return float4(0.0, 0.0, 0.0, 1.0);
 
-    const GBufferData gbuffer = DecodeGBuffer(uGBuffer0.Load(pixel), uGBuffer1.Load(pixel), uGBuffer2.Load(pixel), uGBuffer3.Load(pixel));
+    const GBufferData gbuffer =
+        DecodeGBuffer(uGBuffer0.Load(pixel), uGBuffer1.Load(pixel), uGBuffer2.Load(pixel), uGBuffer3.Load(pixel), uGBuffer4.Load(pixel));
 
     Surface surface;
     surface.Position = ReconstructWorldPosition(input.TexCoord, depth, uFrame.InverseViewProjection);
@@ -51,6 +53,8 @@ float4 PSMain(const FullscreenVaryings input) : SV_Target
     surface.F90 = saturate(dot(surface.F0, 50.0 * 0.33));
     surface.Clearcoat = gbuffer.Clearcoat;
     surface.ClearcoatPerceptualRoughness = gbuffer.ClearcoatPerceptualRoughness;
+    surface.SheenColor = gbuffer.SheenColor;
+    surface.SheenPerceptualRoughness = gbuffer.SheenPerceptualRoughness;
     FinalizeSurface(surface, GetDfgLut(uEnvironment), GetEnvironmentSampler(uEnvironment));
 
     const float viewDepth = -mul(uFrame.View, float4(surface.Position, 1.0)).z;

@@ -13,11 +13,13 @@ All of a frame is recorded in one render command (`SceneRenderer::RecordFrame`):
 | Upload | `SceneRenderer` + features | — | frame, light, shadow, environment buffers; draw list |
 | Environment bake (only when the sky changed) | `EnvironmentRenderer` | `iblSkyToCube`, `iblEnvironmentMip`, `iblIrradiance`, `iblPrefilter`, `iblDfgLut` (once) | environment / irradiance / prefilter cubes, DFG LUT |
 | Shadow maps | `ShadowRenderer` | `shadowDepth` | 4 directional cascades, point light cube array |
-| G-buffer | `SceneRenderer` | `geometry` | GB0-GB3 + depth (layout in `Includes/gbuffer.hlsli`) |
+| G-buffer | `SceneRenderer` | `geometry` | GB0-GB4 + depth (layout in `Includes/gbuffer.hlsli`), opaque and masked materials only |
 | Contact shadows | `ShadowRenderer` | `contactShadows` (compute) | directional light visibility |
 | Ambient occlusion | `AmbientOcclusionRenderer` | `gtaoDepth`, `gtaoMain`, `gtaoDenoise` (compute) | GTAO visibility term |
 | Deferred lighting | `SceneRenderer` | `lighting` | pre-exposed HDR scene color |
 | Sky | `EnvironmentRenderer` | `skybox` | background pixels of the scene color |
+| Transmission source (only with transmissive draws) | `ForwardRenderer` | `downsample` | mip-mapped copy of the opaque scene color |
+| Forward | `ForwardRenderer` | `forward` | blended and transmissive surfaces, back to front, over the scene color |
 | Exposure | `PostProcessRenderer` | `exposureHistogram`, `exposureAdapt` (compute) | exposure buffer for the next frame |
 | Bloom | `PostProcessRenderer` | `bloomDownSample`, `bloomUpSample` | bloom pyramid |
 | Tonemap | `PostProcessRenderer` | `tonemap` | final RGBA8 sRGB image (`GetFinalImage`) |
@@ -42,8 +44,28 @@ Scenes saved before version 2 used unitless intensities; `SceneSerializer` conve
 
 `Includes/brdf.hlsli`: GGX + height-correlated Smith visibility + Schlick Fresnel with multiple-scattering energy
 compensation, Lambert diffuse, and a clearcoat lobe. Image based lighting (`Includes/environment.hlsli`) uses the
-split-sum approximation with a DFG LUT, specular occlusion and multi-bounce AO. Supported glTF extensions:
-`KHR_materials_emissive_strength`, `KHR_materials_ior`, `KHR_materials_specular`, `KHR_materials_clearcoat`.
+split-sum approximation with a DFG LUT, specular occlusion and multi-bounce AO. Sheen uses the Charlie distribution
+with Neubelt visibility; its directional albedo (stored in the DFG LUT's blue channel) scales the base layer down so
+the sum stays energy conserving. Supported glTF extensions: `KHR_materials_emissive_strength`, `KHR_materials_ior`,
+`KHR_materials_specular`, `KHR_materials_clearcoat`, `KHR_materials_sheen`, `KHR_materials_transmission`.
+
+`Includes/material.hlsli` (`EvaluateMaterial`) turns factors and textures into shading inputs and is shared by the
+geometry and forward passes, so a material looks the same whichever path draws it.
+
+## Transparency
+
+`Material::IsTransparent` (alpha mode `Blend` or a transmission factor above zero) routes a primitive away from the
+G-buffer and the shadow maps into `ForwardRenderer`:
+
+- Transparent primitives are drawn one instance at a time, sorted back to front by the distance from the camera to
+  the mesh bounds' center. Overlapping parts of one mesh are not sorted.
+- The pass tests against the opaque depth but does not write it, and blends premultiplied: alpha is coverage, as in
+  glTF.
+- Transmission is thin-walled. The surface samples a mip-mapped copy of the opaque scene at its own pixel, at a mip
+  chosen by roughness (scaled by IOR), tinted by the base color and reduced by what the surface reflects. Refraction
+  offsets and volume absorption (`KHR_materials_volume`) are not modeled, and transparent surfaces do not see each
+  other through transmission.
+- Transparent surfaces cast no shadows and are not part of GTAO or contact shadows.
 
 ## Shadows and occlusion
 

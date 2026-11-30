@@ -59,6 +59,15 @@ float3 EvaluateImageBasedLighting(const EnvironmentData environment, const Surfa
     float3 specular = E * prefiltered * surface.EnergyCompensation;
     specular *= SpecularOcclusion(surface.NoV, diffuseOcclusion, surface.Alpha);
 
+    if (any(surface.SheenColor > 0.0))
+    {
+        // The GGX-prefiltered environment stands in for a Charlie-prefiltered one; at sheen roughnesses the two are
+        // both close to the irradiance-like low mips.
+        const float3 sheen = SamplePrefiltered(environment, surface.N, surface.SheenPerceptualRoughness) * surface.SheenColor * surface.SheenAlbedo;
+        diffuse *= surface.SheenScaling;
+        specular = specular * surface.SheenScaling + sheen * SpecularOcclusion(surface.NoV, diffuseOcclusion, surface.SheenAlpha);
+    }
+
     if (surface.Clearcoat > 0.0)
     {
         // The coat reflects the environment on top and attenuates everything underneath.

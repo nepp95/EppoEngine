@@ -29,6 +29,9 @@ namespace Eppo
         using PipelineSelector = std::function<nvrhi::IGraphicsPipeline*(const Material& material)>;
         // Sets the push constants for a primitive; receives its draw index.
         using PushConstantWriter = std::function<void(const nvrhi::CommandListHandle& commandList, uint32_t drawIndex)>;
+        // Same, for transparent primitives drawn one instance at a time.
+        using InstancePushConstantWriter =
+            std::function<void(const nvrhi::CommandListHandle& commandList, uint32_t drawIndex, uint32_t instanceIndex)>;
 
     public:
         DrawList();
@@ -36,8 +39,9 @@ namespace Eppo
         auto Clear() -> void;
         auto Submit(AssetHandle meshHandle, const Ref<Mesh>& mesh, const glm::mat4& transform) -> void;
 
-        // Builds the CPU side of the instance, draw and material buffers. Call once per frame after all submits.
-        auto Prepare() -> void;
+        // Builds the CPU side of the instance, draw and material buffers and sorts transparent primitives back to front
+        // from the camera position. Call once per frame after all submits.
+        auto Prepare(const glm::vec3& cameraPosition) -> void;
         // Copies the prepared data to the GPU. Call on the render thread before any pass draws.
         auto Upload(const nvrhi::CommandListHandle& commandList) const -> void;
 
@@ -48,6 +52,15 @@ namespace Eppo
             const Ref<RenderCommandBuffer>& commandBuffer, PassStatistics& statistics, const PipelineSelector& selectPipeline,
             const PushConstantWriter& writePushConstants, uint32_t instanceMultiplier = 1
         ) const -> void;
+
+        // Records one draw per instance of every transparent primitive (Material::IsTransparent), back to front.
+        auto DrawTransparent(
+            const Ref<RenderCommandBuffer>& commandBuffer, PassStatistics& statistics, const PipelineSelector& selectPipeline,
+            const InstancePushConstantWriter& writePushConstants
+        ) const -> void;
+
+        [[nodiscard]] auto HasTransparent() const -> bool { return !m_TransparentDraws.empty(); }
+        [[nodiscard]] auto HasTransmission() const -> bool { return m_HasTransmission; }
 
         [[nodiscard]] auto GetCommands() const -> const std::map<AssetHandle, Command>& { return m_Commands; }
         [[nodiscard]] auto IsEmpty() const -> bool { return m_Commands.empty(); }
@@ -75,7 +88,6 @@ namespace Eppo
         struct MaterialData
         {
             std::array<MaterialTextureRef, static_cast<size_t>(MaterialTextureSlot::Count)> Textures;
-            uint32_t Padding0[2];
             glm::vec4 BaseColor;
             glm::vec3 Emissive;
             float Metallic;
@@ -89,14 +101,29 @@ namespace Eppo
             float Clearcoat;
             float ClearcoatRoughness;
             uint32_t Flags;
+            glm::vec3 SheenColor;
+            float SheenRoughness;
+            float Transmission;
+            float Padding0[3];
         };
-        static_assert(sizeof(MaterialData) == 160, "MaterialData must match its HLSL layout.");
+        static_assert(sizeof(MaterialData) == 208, "MaterialData must match its HLSL layout.");
         static_assert(sizeof(DrawData) == 80, "DrawData must match its HLSL layout.");
 
         [[nodiscard]] static auto PackMaterial(const Material& material) -> MaterialData;
 
     private:
+        struct TransparentDraw
+        {
+            float DistanceSquared = 0.0f;
+            const Submesh* Submesh = nullptr;
+            const Primitive* Primitive = nullptr;
+            uint32_t DrawIndex = 0;
+            uint32_t InstanceIndex = 0;
+        };
+
         std::map<AssetHandle, Command> m_Commands;
+        std::vector<TransparentDraw> m_TransparentDraws;
+        bool m_HasTransmission = false;
 
         std::vector<glm::mat4> m_InstanceTransforms;
         std::vector<DrawData> m_DrawData;
