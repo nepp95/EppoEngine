@@ -183,11 +183,11 @@ namespace Eppo
     ) -> void
     {
         EP_ASSERT(resource != nullptr, "Cannot bind a null resource to a pass.");
-
         if (!resource)
             return;
 
         auto& inputs = m_Inputs[set];
+
         for (auto& input : inputs)
         {
             if (input.Binding != binding || input.Type != type)

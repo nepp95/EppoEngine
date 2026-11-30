@@ -19,6 +19,7 @@ workspace "EppoEngine"
     include "EppoEngine"
     include "EppoEditor"
     include "EppoRuntime"
+    include "EppoScreenshot"
     include "EppoEngineTesting"
 
     WriteCTestFiles()
