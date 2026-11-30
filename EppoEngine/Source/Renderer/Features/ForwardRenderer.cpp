@@ -47,6 +47,7 @@ namespace Eppo
     auto ForwardRenderer::RegisterBindlessViews(const Ref<Image>& sceneColor) const -> void
     {
         static_cast<void>(sceneColor->GetBindlessIndex(nvrhi::TextureSubresourceSet(0, 1, 0, 1)));
+
         for (uint32_t mip = 0; mip < m_TransmissionSource->GetMipLevels(); mip++)
             static_cast<void>(m_TransmissionSource->GetBindlessIndex(nvrhi::TextureSubresourceSet(mip, 1, 0, 1)));
     }
@@ -62,6 +63,7 @@ namespace Eppo
             .Attachments = { FramebufferTextureSpecification(sceneColor), FramebufferTextureSpecification(depth) },
             .DebugName = "Framebuffer Forward",
         });
+
         const auto framebufferInfo = framebuffer->GetFramebuffer()->getFramebufferInfo();
 
         // Premultiplied alpha: the shader scales its output by coverage.
@@ -107,6 +109,7 @@ namespace Eppo
         EP_PROFILE_FN("ForwardRenderer::Render");
 
         const ScopedGpuPass scope(context.CommandBuffer, "Forward");
+
         if (!drawList.HasTransparent())
             return;
 
@@ -134,6 +137,7 @@ namespace Eppo
         };
 
         Renderer::BeginRenderPass(context.CommandBuffer, m_ForwardPass);
+
         drawList.DrawTransparent(
             context.CommandBuffer, m_ForwardPass->GetStatistics(),
             [this](const Material& material) -> nvrhi::IGraphicsPipeline*
@@ -146,6 +150,7 @@ namespace Eppo
                 commandList->setPushConstants(&pushConstants, sizeof(PushConstants));
             }
         );
+
         Renderer::EndRenderPass(context.CommandBuffer);
     }
 
@@ -168,10 +173,12 @@ namespace Eppo
             commandList->setTextureState(source->GetTexture(), sourceSubresource, nvrhi::ResourceStates::ShaderResource);
 
             m_TransmissionPass->SetSubresources(nvrhi::TextureSubresourceSet(mip, 1, 0, 1));
+
             const PushConstants pushConstants{
                 .SourceIndex = source->GetBindlessIndex(sourceSubresource),
                 .SamplerIndex = context.LinearClampSampler->GetBindlessIndex(),
             };
+
             RenderUtils::DrawFullscreen(context.CommandBuffer, m_TransmissionPass, pushConstants);
         }
 

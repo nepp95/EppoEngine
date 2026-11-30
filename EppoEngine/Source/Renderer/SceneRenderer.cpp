@@ -41,6 +41,7 @@ namespace Eppo
         constexpr auto clamp = nvrhi::SamplerAddressMode::Clamp;
         m_Context.LinearClampSampler =
             renderer->GetSampler(SamplerSpecification{ .AddressModeU = clamp, .AddressModeV = clamp, .AddressModeW = clamp });
+
         m_Context.PointClampSampler = renderer->GetSampler(
             SamplerSpecification{
                 .AddressModeU = clamp,
@@ -51,6 +52,7 @@ namespace Eppo
                 .MipFilter = false,
             }
         );
+
         m_Context.LinearWrapClampSampler = renderer->GetSampler(
             SamplerSpecification{ .AddressModeU = nvrhi::SamplerAddressMode::Wrap, .AddressModeV = clamp, .AddressModeW = clamp }
         );
@@ -120,6 +122,7 @@ namespace Eppo
             };
 
             const auto& target = m_PostProcessRenderer->GetTonemapPass()->GetFramebuffer();
+
             m_WireframePass = CreateRef<RenderPass>(RenderPassSpecification{
                 .Name = "Wireframe",
                 .Pipeline = CreateRef<Pipeline>(pipelineSpec, target->GetFramebuffer()->getFramebufferInfo()),
@@ -178,15 +181,18 @@ namespace Eppo
 
         PassStatistics totalStatistics{};
         float totalTimeMs = 0.0f;
+
         for (const auto& row : rows)
         {
             PassStatistics statistics{};
+
             for (const auto& pass : row.Passes)
             {
                 // Some passes are created lazily (the forward pass on the first frame with transparency).
                 if (pass)
                     statistics += pass->GetStatistics();
             }
+
             for (const auto& pass : row.ComputePasses)
                 statistics += pass->GetStatistics();
 
@@ -259,6 +265,7 @@ namespace Eppo
         m_Context.FrameIndex++;
 
         const glm::mat4 viewProjection = projection * view;
+
         m_FrameData = FrameData{
             .View = view,
             .Projection = projection,
@@ -279,6 +286,7 @@ namespace Eppo
             .DeltaTime = m_Context.DeltaTime,
             .FrameIndex = m_Context.FrameIndex,
         };
+
         m_HasPreviousFrame = true;
 
         m_DrawList.Clear();
@@ -329,10 +337,12 @@ namespace Eppo
 
         // w carries tan(angular radius), which sets how fast shadow penumbrae widen with distance.
         const float angularRadius = glm::radians(glm::clamp(angularDiameter, 0.0f, 20.0f)) * 0.5f;
+
         m_LightData.Directional = {
             .Direction = glm::vec4(direction, glm::tan(angularRadius)),
             .Illuminance = glm::vec4(color * glm::max(illuminance, 0.0f), 0.0f),
         };
+
         m_LightData.HasDirectionalLight = 1;
     }
 
@@ -341,6 +351,7 @@ namespace Eppo
     {
         // An isotropic point light spreads its luminous power over the full sphere: I = phi / 4pi.
         const float intensity = glm::max(luminousPower, 0.0f) / (4.0f * glm::pi<float>());
+
         m_PointLights.push_back(
             PointLightData{
                 .Position = glm::vec4(position, glm::max(range, 0.01f)),
@@ -375,6 +386,7 @@ namespace Eppo
         if (m_PointLights.size() > s_MaxPointLights)
         {
             const auto cameraPosition = glm::vec3(m_FrameData.CameraPosition);
+
             std::ranges::partial_sort(
                 m_PointLights, m_PointLights.begin() + s_MaxPointLights, std::ranges::less{},
                 [&cameraPosition](const PointLightData& light)
@@ -401,6 +413,7 @@ namespace Eppo
         }
 
         m_WireframeTransforms.clear();
+
         for (auto& command : m_WireframeCommands)
         {
             command.InstanceOffset = static_cast<uint32_t>(m_WireframeTransforms.size());
@@ -419,16 +432,21 @@ namespace Eppo
         for (const auto& pass : { m_ShadowRenderer->GetDirectionalPass(), m_ShadowRenderer->GetPointPass(), m_GeometryPass, m_LightingPass,
                                   m_EnvironmentRenderer->GetSkyPass(), m_PostProcessRenderer->GetTonemapPass(), m_WireframePass })
             pass->GetStatistics() = {};
+
         for (const auto& pass : m_AmbientOcclusionRenderer->GetPasses())
             pass->GetStatistics() = {};
+
         m_ShadowRenderer->GetContactShadowPass()->GetStatistics() = {};
+
         for (const auto& pass : m_PostProcessRenderer->GetBloomPasses())
             pass->GetStatistics() = {};
+
         for (const auto& pass : m_ForwardRenderer->GetPasses())
         {
             if (pass)
                 pass->GetStatistics() = {};
         }
+
         for (const auto& pass : m_PostProcessRenderer->GetExposurePasses())
             pass->GetStatistics() = {};
 
@@ -444,6 +462,7 @@ namespace Eppo
 
         LightingPass();
         m_EnvironmentRenderer->RenderSky(m_Context, gbuffer->GetDepthImage());
+
         m_ForwardRenderer->Render(
             m_Context, m_DrawList, m_LightingPass->GetFramebuffer()->GetFinalImage(), gbuffer->GetDepthImage(),
             m_ShadowRenderer->GetShadowBuffer(), m_EnvironmentRenderer->GetEnvironmentBuffer()
@@ -504,6 +523,7 @@ namespace Eppo
                 // Transparent surfaces are drawn by the forward pass instead.
                 if (material.IsTransparent())
                     return nullptr;
+
                 return material.DoubleSided ? m_GeometryDoubleSidedPipeline->GetPipeline() : m_GeometryPass->GetPipeline()->GetPipeline();
             },
             [](const nvrhi::CommandListHandle& commandList, const uint32_t drawIndex)
@@ -521,16 +541,20 @@ namespace Eppo
         EP_PROFILE_FN("SceneRenderer::LightingPass");
 
         const auto& gbuffer = m_GeometryPass->GetFramebuffer();
+
         for (uint32_t i = 0; i < 5; i++)
             RenderUtils::TransitionToShaderResource(m_Context.CommandBuffer, gbuffer->GetImage(i));
+
         RenderUtils::TransitionToShaderResource(m_Context.CommandBuffer, gbuffer->GetDepthImage());
 
         m_LightingPass->SetInput(0, 1, m_Context.FrameUB);
         m_LightingPass->SetInput(0, 2, m_Context.LightsUB);
         m_LightingPass->SetInput(0, 3, m_ShadowRenderer->GetShadowBuffer());
         m_LightingPass->SetInput(0, 4, m_EnvironmentRenderer->GetEnvironmentBuffer());
+
         for (uint32_t i = 0; i < 4; i++)
             m_LightingPass->SetInput(0, i, gbuffer->GetImage(i));
+
         m_LightingPass->SetInput(0, 4, gbuffer->GetDepthImage());
         m_LightingPass->SetInput(0, 5, m_AmbientOcclusionRenderer->GetOcclusion());
         m_LightingPass->SetInput(0, 6, m_Context.ExposureSB);
@@ -547,6 +571,7 @@ namespace Eppo
         EP_PROFILE_FN("SceneRenderer::WireframePass");
 
         const ScopedGpuPass scope(m_Context.CommandBuffer, m_WireframePass->GetName());
+
         if (!m_DebugRenderingEnabled || m_WireframeCommands.empty())
             return;
 
@@ -579,6 +604,7 @@ namespace Eppo
                 state.vertexBuffers = {
                     nvrhi::VertexBufferBinding{ .buffer = submesh.VertexBuffer->GetBuffer(), .slot = 0, .offset = 0 }
                 };
+
                 state.indexBuffer =
                     nvrhi::IndexBufferBinding{ .buffer = submesh.IndexBuffer->GetBuffer(), .format = nvrhi::Format::R32_UINT, .offset = 0 };
                 m_Context.CommandBuffer->CommitGraphicsState();
@@ -599,14 +625,17 @@ namespace Eppo
                         .startIndexLocation = primitive.FirstIndex,
                         .startVertexLocation = primitive.FirstVertex,
                     };
+
                     commandList->drawIndexed(drawArgs);
 
                     statistics.DrawCalls++;
                     statistics.Vertices += static_cast<uint32_t>(primitive.VertexCount);
                     statistics.Indices += static_cast<uint32_t>(primitive.IndexCount);
                 }
+
                 statistics.Submeshes++;
             }
+
             statistics.Meshes++;
             statistics.Instances += instanceCount;
         }
@@ -633,6 +662,7 @@ namespace Eppo
         EP_PROFILE_FN("SceneRenderer::GatherWireframes")
 
         m_WireframeCommands.clear();
+
         if (!m_DebugRenderingEnabled || !m_Scene || !m_BoxMesh)
             return;
 
@@ -665,10 +695,12 @@ namespace Eppo
                     const glm::mat4 lightTransform =
                         glm::translate(glm::mat4(1.0f), glm::vec3(worldTransform[3])) * glm::mat4_cast(m_Scene->GetWorldRotation(entity));
                     marker.Transforms.emplace_back(lightTransform * glm::scale(glm::mat4(1.0f), glm::vec3(0.3f)));
+
                     shaft.Transforms.emplace_back(
                         lightTransform * glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -0.6f, 0.0f)) *
                         glm::scale(glm::mat4(1.0f), glm::vec3(0.04f, 0.6f, 0.04f))
                     );
+
                     head.Transforms.emplace_back(
                         lightTransform * glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -1.4f, 0.0f)) *
                         glm::scale(glm::mat4(1.0f), glm::vec3(0.16f, -0.2f, 0.16f))
@@ -708,6 +740,7 @@ namespace Eppo
                     if (entity.HasComponent<CapsuleColliderComponent>())
                     {
                         const auto& c = entity.GetComponent<CapsuleColliderComponent>();
+
                         capsules.Transforms.emplace_back(
                             glm::scale(glm::translate(world, c.Offset), glm::vec3(c.Radius, c.Height / 2.0f, c.Radius))
                         );
@@ -716,6 +749,7 @@ namespace Eppo
                     if (entity.HasComponent<CylinderColliderComponent>())
                     {
                         const auto& c = entity.GetComponent<CylinderColliderComponent>();
+
                         cylinders.Transforms.emplace_back(
                             glm::scale(glm::translate(world, c.Offset), glm::vec3(c.Radius, c.Height / 2.0f, c.Radius))
                         );
@@ -744,6 +778,7 @@ namespace Eppo
                 {
                     const auto& bounds = mesh->GetBounds();
                     const glm::mat4 world = m_Scene->GetWorldTransform(m_HighlightedEntity);
+
                     addCommand(
                         WireframeCommand{
                             .Mesh = m_BoxMesh,

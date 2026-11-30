@@ -753,6 +753,7 @@ TEST(Renderer, SceneRenderer_ForwardPassBlendsAndTransmits)
                 scene->OnRenderEditor(sceneRenderer, camera);
             }
         );
+
         return ReadPixel(ReadRgba8(sceneRenderer->GetFinalImage()), { static_cast<int32_t>(size / 2), static_cast<int32_t>(size / 2) });
     };
 
