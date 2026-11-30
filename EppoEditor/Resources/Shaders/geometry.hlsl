@@ -64,6 +64,7 @@ GBufferTargets PSMain(const Varyings input, const bool isFrontFace : SV_IsFrontF
 
     // Base color and alpha test
     float4 baseColor = material.BaseColor;
+
     if (HasMaterialTexture(material, MATERIAL_TEXTURE_BASE_COLOR))
         baseColor *= SampleMaterialTexture(material, MATERIAL_TEXTURE_BASE_COLOR, uv);
 
@@ -73,6 +74,7 @@ GBufferTargets PSMain(const Varyings input, const bool isFrontFace : SV_IsFrontF
     // Metallic-roughness (glTF packs roughness in G and metallic in B)
     float metallic = material.Metallic;
     float roughness = material.Roughness;
+
     if (HasMaterialTexture(material, MATERIAL_TEXTURE_METALLIC_ROUGHNESS))
     {
         const float4 metallicRoughness = SampleMaterialTexture(material, MATERIAL_TEXTURE_METALLIC_ROUGHNESS, uv);
@@ -83,10 +85,12 @@ GBufferTargets PSMain(const Varyings input, const bool isFrontFace : SV_IsFrontF
     // Normal
     const bool flip = (material.Flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0u && !isFrontFace;
     float3 geometricNormal = normalize(input.Normal);
+
     if (flip)
         geometricNormal = -geometricNormal;
 
     float3 N = geometricNormal;
+
     if (HasMaterialTexture(material, MATERIAL_TEXTURE_NORMAL))
     {
         float3 tangentNormal = SampleMaterialTexture(material, MATERIAL_TEXTURE_NORMAL, uv).rgb * 2.0 - 1.0;
@@ -100,28 +104,35 @@ GBufferTargets PSMain(const Varyings input, const bool isFrontFace : SV_IsFrontF
 
     // Occlusion
     float occlusion = 1.0;
+
     if (HasMaterialTexture(material, MATERIAL_TEXTURE_OCCLUSION))
         occlusion = lerp(1.0, SampleMaterialTexture(material, MATERIAL_TEXTURE_OCCLUSION, uv).r, material.OcclusionStrength);
 
     // Emission (pre-exposed: authored emissive values are display-relative, see lighting.hlsl)
     float3 emissive = material.Emissive;
+
     if (HasMaterialTexture(material, MATERIAL_TEXTURE_EMISSIVE))
         emissive *= SampleMaterialTexture(material, MATERIAL_TEXTURE_EMISSIVE, uv).rgb;
 
     // Dielectric reflectance from KHR_materials_ior and KHR_materials_specular
     float specular = material.Specular;
     float3 specularColor = material.SpecularColor;
+
     if (HasMaterialTexture(material, MATERIAL_TEXTURE_SPECULAR))
         specular *= SampleMaterialTexture(material, MATERIAL_TEXTURE_SPECULAR, uv).a;
+
     if (HasMaterialTexture(material, MATERIAL_TEXTURE_SPECULAR_COLOR))
         specularColor *= SampleMaterialTexture(material, MATERIAL_TEXTURE_SPECULAR_COLOR, uv).rgb;
+
     const float3 dielectricF0 = min(IorToF0(material.Ior) * specularColor, 1.0) * specular;
 
     // Clearcoat
     float clearcoat = material.Clearcoat;
     float clearcoatRoughness = material.ClearcoatRoughness;
+
     if (HasMaterialTexture(material, MATERIAL_TEXTURE_CLEARCOAT))
         clearcoat *= SampleMaterialTexture(material, MATERIAL_TEXTURE_CLEARCOAT, uv).r;
+
     if (HasMaterialTexture(material, MATERIAL_TEXTURE_CLEARCOAT_ROUGHNESS))
         clearcoatRoughness *= SampleMaterialTexture(material, MATERIAL_TEXTURE_CLEARCOAT_ROUGHNESS, uv).g;
 

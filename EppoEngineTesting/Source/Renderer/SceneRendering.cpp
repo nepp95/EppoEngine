@@ -738,6 +738,7 @@ TEST(Renderer, SceneRenderer_PointLightShadowDarkensReceiverButNotLitFace)
             scene->OnRenderEditor(sceneRenderer, camera);
         }
     );
+
     const Rgba8Readback readback = ReadRgba8(sceneRenderer->GetFinalImage());
 
     // The ray from the light through the box's center reaches the floor at (-1.5, 0, -1). A point at the same distance from
@@ -1266,6 +1267,7 @@ TEST(Renderer, SceneRenderer_AutomaticExposureIgnoresEmission)
         sphereMesh->GetMaterial(0)->EmissiveFactor = emission;
         const Ref<SceneRenderer> sceneRenderer =
             CreateRef<SceneRenderer>(scene, SceneRendererSpecification{ .Width = size, .Height = size });
+
         ctx.AdvanceFrames(
             30,
             [&](float)
@@ -1273,6 +1275,7 @@ TEST(Renderer, SceneRenderer_AutomaticExposureIgnoresEmission)
                 scene->OnRenderEditor(sceneRenderer, camera);
             }
         );
+
         return ReadRgba8(sceneRenderer->GetFinalImage());
     };
 

@@ -17,10 +17,12 @@ namespace Eppo
         desc.CS = shader->GetShaderHandle(nvrhi::ShaderType::Compute);
 
         uint32_t expectedSet = 0;
+
         for (const auto& [set, layout] : shader->GetBindingLayouts())
         {
             EP_ASSERT(set == expectedSet);
             ++expectedSet;
+
             if (layout)
                 desc.addBindingLayout(layout);
         }

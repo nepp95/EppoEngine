@@ -57,6 +57,7 @@ namespace Eppo
 
         ImGui::DragFloat("Intensity (cd/m2)", &environment.Intensity, 50.0f, 0.0f, 200000.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
         ImGui::SetItemTooltip("Luminance of a sky color or skybox value of 1.0. A clear daytime sky is roughly 5,000 - 20,000 cd/m2.");
+
         if (environment.SkyboxHandle)
         {
             ImGui::Checkbox("Clamp sun", &environment.ClampSkyboxSun);
@@ -87,6 +88,7 @@ namespace Eppo
             ImGui::DragFloat("Adapt to brighter", &exposure.AdaptationSpeedUp, 0.05f, 0.01f, 20.0f, "%.2f /s");
             ImGui::DragFloat("Adapt to darker", &exposure.AdaptationSpeedDown, 0.05f, 0.01f, 20.0f, "%.2f /s");
         }
+
         ImGui::PopID();
 
         auto& tonemap = scene->GetTonemapSettings();
@@ -95,6 +97,7 @@ namespace Eppo
         int tonemapper = static_cast<int>(tonemap.Operator);
         if (ImGui::Combo("Operator", &tonemapper, "AgX\0AgX (Punchy)\0Khronos PBR Neutral\0ACES (fitted)\0"))
             tonemap.Operator = static_cast<Tonemapper>(tonemapper);
+
         ImGui::PopID();
 
         auto& bloom = scene->GetBloomSettings();
