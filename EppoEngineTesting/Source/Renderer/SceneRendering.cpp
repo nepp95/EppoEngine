@@ -9,6 +9,7 @@
 #include "Project/Project.h"
 #include "Renderer/Camera/EditorCamera.h"
 #include "Renderer/DeviceManager.h"
+#include "Renderer/Features/ShadowRenderer.h"
 #include "Renderer/Mesh.h"
 #include "Renderer/Renderer.h"
 #include "Renderer/SceneRenderer.h"
@@ -17,6 +18,7 @@
 
 #include <GLFW/glfw3.h>
 #include <glm/gtc/constants.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include <spdlog/sinks/base_sink.h>
 
 #include <atomic>
@@ -1549,6 +1551,47 @@ TEST(Renderer, SceneRenderer_AutomaticExposureIgnoresEmission)
     EXPECT_GT(boxWithoutEmission, 0.1f);
     EXPECT_NEAR(boxWithoutEmission, boxWithEmission, 0.08f);
 }
+
+// Shadow casters are culled per layer: a cube face only gets the instances inside its frustum, an instance beyond a
+// point light's range casts into none of its faces, and a light whose range does not reach the view renders nothing.
+TEST(Renderer, ShadowRenderer_CullsCastersPerLayerAndLight)
+{
+    Testing::TestContext ctx;
+    if (!ctx.IsAvailable())
+        return;
+
+    PrimitiveProjectFixture project;
+    const Ref<Mesh> cube = project.Manager()->GetOrLoadAsset<Mesh>(static_cast<uint64_t>(MeshPrimitiveType::Cube));
+    EP_REQUIRE(cube != nullptr);
+
+    DrawList drawList;
+    drawList.Submit(static_cast<uint64_t>(MeshPrimitiveType::Cube), cube, glm::mat4(1.0f));
+    drawList.Submit(static_cast<uint64_t>(MeshPrimitiveType::Cube), cube, glm::translate(glm::mat4(1.0f), glm::vec3(50.0f, 0.0f, 0.0f)));
+    drawList.Prepare();
+
+    const glm::mat4 view = glm::lookAt(glm::vec3(0.0f, 2.0f, 10.0f), glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+    const glm::mat4 projection = glm::perspective(glm::radians(60.0f), 1.0f, 0.1f, 100.0f);
+    const FrameData frame{ .UnjitteredViewProjection = projection * view, .NearClip = 0.1f, .FarClip = 100.0f };
+
+    // A light above the cube at the origin; the cube spans -1..1, so it is entirely below the light.
+    LightData lights{};
+    lights.PointLightCount = 1;
+    lights.PointLights[0].Position = glm::vec4(0.0f, 2.0f, 0.0f, 5.0f);
+
+    ShadowRenderer shadows;
+    shadows.Prepare(frame, lights, drawList, ShadowSettings{});
+
+    // Some of the side faces and the -Y face see the near cube; the +Y face and the far cube contribute nothing.
+    EXPECT_GE(shadows.GetPointCasterCount(), 1u);
+    EXPECT_LE(shadows.GetPointCasterCount(), 5u);
+    EXPECT_EQ(0u, shadows.GetDirectionalCasterCount());
+
+    // Behind the camera and out of reach of the view.
+    lights.PointLights[0].Position = glm::vec4(0.0f, 2.0f, 30.0f, 5.0f);
+    shadows.Prepare(frame, lights, drawList, ShadowSettings{});
+    EXPECT_EQ(0u, shadows.GetPointCasterCount());
+}
+
 
 // Regression: the Tracy GPU context must be set up on its own command buffer, not by wrapping an
 // nvrhi command list, which double-began/re-submitted the buffer and tripped Vulkan validation.

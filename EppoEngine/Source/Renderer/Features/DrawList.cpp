@@ -34,6 +34,7 @@ namespace Eppo
         m_MaterialData.clear();
         m_TransparentDraws.clear();
         m_HasTransmission = false;
+        m_DrawBounds.clear();
 
         for (auto& command : m_Commands | std::views::values)
         {
@@ -53,6 +54,14 @@ namespace Eppo
                     );
 
                     m_MaterialData.emplace_back(PackMaterial(*primitive.Material));
+
+                    m_DrawBounds.emplace_back(
+                        DrawBounds{
+                            .Bounds = primitive.Bounds.Transformed(submesh.LocalTransform),
+                            .InstanceOffset = command.InstanceOffset,
+                            .InstanceCount = static_cast<uint32_t>(command.Transforms.size()),
+                        }
+                    );
 
                     if (!primitive.Material->IsTransparent())
                         continue;
@@ -95,7 +104,7 @@ namespace Eppo
 
     auto DrawList::Draw(
         const Ref<RenderCommandBuffer>& commandBuffer, PassStatistics& statistics, const PipelineSelector& selectPipeline,
-        const PushConstantWriter& writePushConstants, const uint32_t instanceMultiplier
+        const PushConstantWriter& writePushConstants, const InstanceCounter& countInstances
     ) const -> void
     {
         const auto& commandList = commandBuffer->GetCommandList();
@@ -106,7 +115,8 @@ namespace Eppo
 
         for (const auto& command : m_Commands | std::views::values)
         {
-            const uint32_t instanceCount = static_cast<uint32_t>(command.Transforms.size()) * instanceMultiplier;
+            const auto commandInstanceCount = static_cast<uint32_t>(command.Transforms.size());
+            uint32_t drawnInstanceCount = 0; // the most instances any of the command's draws recorded
 
             for (const auto& submesh : command.Mesh->GetSubmeshes())
             {
@@ -120,6 +130,9 @@ namespace Eppo
                 for (const auto& primitive : submesh.Primitives)
                 {
                     const uint32_t primitiveDrawIndex = drawIndex++;
+                    const uint32_t instanceCount = countInstances ? countInstances(primitiveDrawIndex) : commandInstanceCount;
+                    if (instanceCount == 0)
+                        continue;
 
                     nvrhi::IGraphicsPipeline* pipeline = selectPipeline(*primitive.Material);
                     if (!pipeline)
@@ -137,6 +150,7 @@ namespace Eppo
                     };
 
                     commandList->drawIndexed(drawArgs);
+                    drawnInstanceCount = glm::max(drawnInstanceCount, instanceCount);
 
                     statistics.DrawCalls++;
                     statistics.Vertices += static_cast<uint32_t>(primitive.VertexCount) * instanceCount;
@@ -146,7 +160,7 @@ namespace Eppo
                 statistics.Submeshes++;
             }
 
-            statistics.Instances += instanceCount;
+            statistics.Instances += drawnInstanceCount;
             statistics.Meshes++;
         }
 

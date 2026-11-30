@@ -9,6 +9,8 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <bit>
+
 namespace Eppo
 {
     namespace
@@ -29,6 +31,55 @@ namespace Eppo
 
         constexpr uint32_t s_ShadowTypeDirectional = 0;
         constexpr uint32_t s_ShadowTypePoint = 1;
+
+        // Caster instance entries pack the layer into the low bits (shadowDepth.hlsl).
+        constexpr uint32_t s_CasterLayerBits = 8;
+        static_assert(ShadowRenderer::s_PointShadowFaceCount <= 1u << s_CasterLayerBits);
+
+        using FrustumPlanes = std::array<glm::vec4, 6>;
+
+        // Gribb & Hartmann 2001, for zero-to-one depth. Plane normals point inwards; they are not normalized.
+        auto ExtractFrustumPlanes(const glm::mat4& viewProjection) -> FrustumPlanes
+        {
+            const glm::mat4 rows = glm::transpose(viewProjection);
+
+            return {
+                rows[3] + rows[0], rows[3] - rows[0], rows[3] + rows[1], rows[3] - rows[1], rows[2], rows[3] - rows[2],
+            };
+        }
+
+        auto IsOutside(const FrustumPlanes& planes, const AABB& bounds) -> bool
+        {
+            const glm::vec3 center = bounds.GetCenter();
+            const glm::vec3 extent = bounds.GetHalfExtent();
+
+            for (const glm::vec4& plane : planes)
+            {
+                const glm::vec3 normal(plane);
+                if (glm::dot(normal, center) + plane.w < -glm::dot(glm::abs(normal), extent))
+                    return true;
+            }
+
+            return false;
+        }
+
+        auto IsOutside(const FrustumPlanes& planes, const glm::vec3& center, const float radius) -> bool
+        {
+            for (const glm::vec4& plane : planes)
+            {
+                if (glm::dot(glm::vec3(plane), center) + plane.w < -radius * glm::length(glm::vec3(plane)))
+                    return true;
+            }
+
+            return false;
+        }
+
+        auto IntersectsSphere(const AABB& bounds, const glm::vec3& center, const float radius) -> bool
+        {
+            const glm::vec3 closest = glm::clamp(center, bounds.Min, bounds.Max);
+            const glm::vec3 offset = closest - center;
+            return glm::dot(offset, offset) <= radius * radius;
+        }
 
         struct LayeredPass
         {
@@ -101,6 +152,7 @@ namespace Eppo
         m_PointDoubleSidedPipeline = point.DoubleSidedPipeline;
 
         m_ShadowUB = CreateRef<UniformBuffer>(sizeof(ShadowData), "UniformBuffer Shadow Data");
+        m_CasterInstancesSB = CreateRef<StorageBuffer>(sizeof(uint32_t), sizeof(uint32_t), "StorageBuffer Shadow Caster Instances");
 
         const auto& renderer = DeviceManager::Get()->GetRenderer();
 
@@ -167,14 +219,20 @@ namespace Eppo
         m_ContactShadowsEnabled = settings.ContactShadows && lights.HasDirectionalLight;
         m_ContactShadowLength = glm::max(settings.ContactShadowLength, 0.0f);
 
+        m_HasCascades = false;
+
         if (lights.HasDirectionalLight && !drawList.IsEmpty())
         {
             const auto direction = glm::vec3(lights.Directional.Direction);
             if (const float lengthSquared = glm::dot(direction, direction); lengthSquared > glm::epsilon<float>())
+            {
                 FitCascades(frame, direction / glm::sqrt(lengthSquared), drawList);
+                m_HasCascades = frame.FarClip > frame.NearClip;
+            }
         }
 
         FitPointLightFaces(lights);
+        CullCasters(frame, lights, drawList);
     }
 
     auto ShadowRenderer::Upload(const nvrhi::CommandListHandle& commandList) -> void
@@ -188,6 +246,7 @@ namespace Eppo
         m_ShadowData.ComparisonSamplerIndex = m_ComparisonSampler->GetBindlessIndex();
 
         m_ShadowUB->SetData(commandList, &m_ShadowData, sizeof(ShadowData));
+        m_CasterInstancesSB->SetData(commandList, m_CasterInstances.data(), m_CasterInstances.size() * sizeof(uint32_t));
     }
 
     auto ShadowRenderer::Render(const SceneRenderContext& context, const DrawList& drawList, const LightData& lights) -> void
@@ -201,19 +260,23 @@ namespace Eppo
             pass->SetInput(0, 0, drawList.GetInstanceTransformsBuffer());
             pass->SetInput(0, 1, drawList.GetDrawDataBuffer());
             pass->SetInput(0, 2, drawList.GetMaterialDataBuffer());
+            pass->SetInput(0, 3, m_CasterInstancesSB);
             pass->Bake();
         }
 
         {
             const ScopedGpuPass scope(context.CommandBuffer, m_DirectionalPass->GetName());
-            RenderLayered(context, drawList, m_DirectionalPass, m_DirectionalDoubleSidedPipeline, s_ShadowTypeDirectional, s_CascadeCount);
+
+            RenderLayered(
+                context, drawList, m_DirectionalPass, m_DirectionalDoubleSidedPipeline, s_ShadowTypeDirectional, m_DirectionalRanges
+            );
         }
 
         {
             const ScopedGpuPass scope(context.CommandBuffer, m_PointPass->GetName());
 
             if (lights.PointLightCount > 0)
-                RenderLayered(context, drawList, m_PointPass, m_PointDoubleSidedPipeline, s_ShadowTypePoint, lights.PointLightCount * 6);
+                RenderLayered(context, drawList, m_PointPass, m_PointDoubleSidedPipeline, s_ShadowTypePoint, m_PointRanges);
         }
 
         RenderUtils::TransitionToShaderResource(context.CommandBuffer, m_DirectionalPass->GetFramebuffer()->GetDepthImage());
@@ -271,14 +334,14 @@ namespace Eppo
 
     auto ShadowRenderer::RenderLayered(
         const SceneRenderContext& context, const DrawList& drawList, const Ref<RenderPass>& pass, const Ref<Pipeline>& doubleSidedPipeline,
-        const uint32_t shadowType, const uint32_t layerCount
+        const uint32_t shadowType, const std::vector<InstanceRange>& ranges
     ) const -> void
     {
         struct PushConstants
         {
             uint32_t DrawIndex;
             uint32_t ShadowType;
-            uint32_t ProjectionCount;
+            uint32_t CasterOffset;
         };
 
         Renderer::BeginRenderPass(context.CommandBuffer, pass);
@@ -293,12 +356,20 @@ namespace Eppo
 
                 return material.DoubleSided ? doubleSidedPipeline->GetPipeline() : pass->GetPipeline()->GetPipeline();
             },
-            [shadowType, layerCount](const nvrhi::CommandListHandle& commandList, const uint32_t drawIndex)
+            [shadowType, &ranges](const nvrhi::CommandListHandle& commandList, const uint32_t drawIndex)
             {
-                const PushConstants pushConstants{ .DrawIndex = drawIndex, .ShadowType = shadowType, .ProjectionCount = layerCount };
+                const PushConstants pushConstants{
+                    .DrawIndex = drawIndex,
+                    .ShadowType = shadowType,
+                    .CasterOffset = ranges[drawIndex].Offset,
+                };
+
                 commandList->setPushConstants(&pushConstants, sizeof(PushConstants));
             },
-            layerCount
+            [&ranges](const uint32_t drawIndex) -> uint32_t
+            {
+                return ranges[drawIndex].Count;
+            }
         );
 
         Renderer::EndRenderPass(context.CommandBuffer);
@@ -470,5 +541,116 @@ namespace Eppo
                 m_ShadowData.PointLightViewProjections[i * 6 + face] = projection * view;
             }
         }
+    }
+
+    auto ShadowRenderer::CullCasters(const FrameData& frame, const LightData& lights, const DrawList& drawList) -> void
+    {
+        EP_PROFILE_FN("ShadowRenderer::CullCasters");
+
+        const auto& draws = drawList.GetDrawBounds();
+        const auto& transforms = drawList.GetInstanceTransforms();
+
+        m_CasterInstances.clear();
+        m_DirectionalCasterCount = 0;
+        m_PointCasterCount = 0;
+        m_DirectionalRanges.assign(draws.size(), {});
+        m_PointRanges.assign(draws.size(), {});
+
+        std::array<FrustumPlanes, s_CascadeCount> cascadePlanes{};
+
+        if (m_HasCascades)
+        {
+            for (uint32_t cascade = 0; cascade < s_CascadeCount; cascade++)
+                cascadePlanes[cascade] = ExtractFrustumPlanes(m_ShadowData.Cascades[cascade].LightViewProjection);
+        }
+
+        // A point light whose range does not reach the view frustum lights nothing visible; its faces stay empty.
+        struct ShadowedPointLight
+        {
+            uint32_t Index;
+            glm::vec3 Position;
+            float Range;
+            std::array<FrustumPlanes, 6> FacePlanes;
+        };
+
+        std::vector<ShadowedPointLight> pointLights;
+        const FrustumPlanes viewPlanes = ExtractFrustumPlanes(frame.UnjitteredViewProjection);
+
+        for (uint32_t i = 0; i < lights.PointLightCount; i++)
+        {
+            const auto position = glm::vec3(lights.PointLights[i].Position);
+            const float range = lights.PointLights[i].Position.w;
+            if (IsOutside(viewPlanes, position, range))
+                continue;
+
+            ShadowedPointLight& light = pointLights.emplace_back(ShadowedPointLight{ .Index = i, .Position = position, .Range = range });
+
+            for (uint32_t face = 0; face < 6; face++)
+                light.FacePlanes[face] = ExtractFrustumPlanes(m_ShadowData.PointLightViewProjections[i * 6 + face]);
+        }
+
+        std::vector<AABB> worldBounds;
+
+        for (size_t drawIndex = 0; drawIndex < draws.size(); drawIndex++)
+        {
+            const auto& draw = draws[drawIndex];
+            EP_ASSERT(draw.InstanceCount <= 1u << (32u - s_CasterLayerBits), "Too many instances to pack with a shadow layer.");
+
+            // Primitives without bounds are never culled.
+            worldBounds.clear();
+
+            for (uint32_t instance = 0; instance < draw.InstanceCount; instance++)
+                worldBounds.emplace_back(draw.Bounds.Transformed(transforms[draw.InstanceOffset + instance]));
+
+            const auto pack = [](const uint32_t instance, const uint32_t layer) -> uint32_t
+            {
+                return instance << s_CasterLayerBits | layer;
+            };
+
+            auto& directional = m_DirectionalRanges[drawIndex];
+            directional.Offset = static_cast<uint32_t>(m_CasterInstances.size());
+
+            if (m_HasCascades)
+            {
+                for (uint32_t instance = 0; instance < draw.InstanceCount; instance++)
+                {
+                    for (uint32_t cascade = 0; cascade < s_CascadeCount; cascade++)
+                    {
+                        if (!worldBounds[instance].IsValid() || !IsOutside(cascadePlanes[cascade], worldBounds[instance]))
+                            m_CasterInstances.push_back(pack(instance, cascade));
+                    }
+                }
+            }
+
+            directional.Count = static_cast<uint32_t>(m_CasterInstances.size()) - directional.Offset;
+            m_DirectionalCasterCount += directional.Count;
+
+            auto& point = m_PointRanges[drawIndex];
+            point.Offset = static_cast<uint32_t>(m_CasterInstances.size());
+
+            for (uint32_t instance = 0; instance < draw.InstanceCount; instance++)
+            {
+                const AABB& bounds = worldBounds[instance];
+
+                for (const auto& light : pointLights)
+                {
+                    if (bounds.IsValid() && !IntersectsSphere(bounds, light.Position, light.Range))
+                        continue;
+
+                    for (uint32_t face = 0; face < 6; face++)
+                    {
+                        if (!bounds.IsValid() || !IsOutside(light.FacePlanes[face], bounds))
+                            m_CasterInstances.push_back(pack(instance, light.Index * 6 + face));
+                    }
+                }
+            }
+
+            point.Count = static_cast<uint32_t>(m_CasterInstances.size()) - point.Offset;
+            m_PointCasterCount += point.Count;
+        }
+
+        // Grow the GPU buffer in powers of two so it is not recreated as the visible set changes from frame to frame,
+        // and never leave it empty.
+        m_CasterInstances.resize(std::bit_ceil(glm::max(m_CasterInstances.size(), size_t(1))), 0);
     }
 }
