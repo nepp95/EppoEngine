@@ -1384,7 +1384,7 @@ TEST(Renderer, ShadowRenderer_CullsCastersPerLayerAndLight)
     DrawList drawList;
     drawList.Submit(static_cast<uint64_t>(MeshPrimitiveType::Cube), cube, glm::mat4(1.0f));
     drawList.Submit(static_cast<uint64_t>(MeshPrimitiveType::Cube), cube, glm::translate(glm::mat4(1.0f), glm::vec3(50.0f, 0.0f, 0.0f)));
-    drawList.Prepare();
+    drawList.Prepare(glm::vec3(0.0f, 2.0f, 10.0f));
 
     const glm::mat4 view = glm::lookAt(glm::vec3(0.0f, 2.0f, 10.0f), glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
     const glm::mat4 projection = glm::perspective(glm::radians(60.0f), 1.0f, 0.1f, 100.0f);
