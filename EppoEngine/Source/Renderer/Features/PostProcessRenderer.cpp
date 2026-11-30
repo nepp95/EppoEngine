@@ -104,32 +104,37 @@ namespace Eppo
         m_Tonemapper = static_cast<uint32_t>(tonemap.Operator);
     }
 
-    auto PostProcessRenderer::RegisterBindlessViews(const Ref<Image>& sceneColor) const -> void
+    auto PostProcessRenderer::RegisterBindlessViews(const Ref<Image>& sceneColor, const Ref<Image>& emissive) const -> void
     {
         static_cast<void>(sceneColor->GetBindlessIndex(nvrhi::TextureSubresourceSet(0, 1, 0, 1)));
+        static_cast<void>(emissive->GetBindlessIndex());
 
         const auto& pyramid = m_BloomPyramid->GetFinalImage();
         for (uint32_t mip = 0; mip < m_BloomMipLevels; mip++)
             static_cast<void>(pyramid->GetBindlessIndex(nvrhi::TextureSubresourceSet(mip, 1, 0, 1)));
     }
 
-    auto PostProcessRenderer::RenderExposure(const SceneRenderContext& context, const Ref<Image>& sceneColor) -> void
+    auto PostProcessRenderer::RenderExposure(const SceneRenderContext& context, const Ref<Image>& sceneColor, const Ref<Image>& emissive)
+        -> void
     {
         EP_PROFILE_FN("PostProcessRenderer::RenderExposure");
 
         const ScopedGpuPass scope(context.CommandBuffer, "Exposure");
 
         RenderUtils::TransitionToShaderResource(context.CommandBuffer, sceneColor);
+        RenderUtils::TransitionToShaderResource(context.CommandBuffer, emissive);
 
         struct HistogramPushConstants
         {
             uint32_t SourceIndex;
+            uint32_t EmissiveIndex;
             uint32_t Width;
             uint32_t Height;
             float MinLogLuminance;
             float InverseLogLuminanceRange;
         } histogramConstants{
             .SourceIndex = sceneColor->GetBindlessIndex(nvrhi::TextureSubresourceSet(0, 1, 0, 1)),
+            .EmissiveIndex = emissive->GetBindlessIndex(),
             .Width = context.Width,
             .Height = context.Height,
             .MinLogLuminance = s_MinLogLuminance,

@@ -450,7 +450,7 @@ namespace Eppo
         );
 
         const auto& sceneColor = m_LightingPass->GetFramebuffer()->GetFinalImage();
-        m_PostProcessRenderer->RenderExposure(m_Context, sceneColor);
+        m_PostProcessRenderer->RenderExposure(m_Context, sceneColor, gbuffer->GetImage(3));
         m_PostProcessRenderer->RenderBloom(m_Context, sceneColor);
         m_PostProcessRenderer->RenderTonemap(m_Context, sceneColor);
         WireframePass();
@@ -475,7 +475,7 @@ namespace Eppo
         m_AmbientOcclusionRenderer->RegisterBindlessViews(gbuffer->GetDepthImage(), gbuffer->GetImage(1));
         m_ShadowRenderer->RegisterBindlessViews(gbuffer->GetDepthImage());
         m_ForwardRenderer->RegisterBindlessViews(m_LightingPass->GetFramebuffer()->GetFinalImage());
-        m_PostProcessRenderer->RegisterBindlessViews(m_LightingPass->GetFramebuffer()->GetFinalImage());
+        m_PostProcessRenderer->RegisterBindlessViews(m_LightingPass->GetFramebuffer()->GetFinalImage(), gbuffer->GetImage(3));
         m_WireframeInstanceSB->SetData(commandList, m_WireframeTransforms.data(), m_WireframeTransforms.size() * sizeof(glm::mat4));
     }
 

@@ -7,7 +7,7 @@
 //   GB0  SRGBA8_UNORM   rgb = base color                      a = material ambient occlusion
 //   GB1  RGBA16_FLOAT   rg  = octahedral normal               b = perceptual roughness   a = metallic
 //   GB2  RGBA8_UNORM    rgb = sqrt(dielectric F0)             a = clearcoat
-//   GB3  RGBA16_FLOAT   rgb = emissive (pre-exposed)          a = clearcoat perceptual roughness
+//   GB3  RGBA16_FLOAT   rgb = emissive (display-relative)     a = clearcoat perceptual roughness
 //   GB4  RGBA8_UNORM    rgb = sqrt(sheen color)               a = sheen perceptual roughness
 //   Depth D32
 // Dielectric F0 carries KHR_materials_ior and KHR_materials_specular; the square root spends the 8 bits where

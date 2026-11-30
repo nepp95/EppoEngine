@@ -440,7 +440,9 @@ namespace Eppo
         {
             const auto position = glm::vec3(lights.PointLights[i].Position);
             const float range = lights.PointLights[i].Position.w;
-            glm::mat4 projection = glm::perspective(glm::half_pi<float>(), 1.0f, s_PointShadowNearClip, range);
+            // Keep the near plane in front of the far plane for lights with a tiny range.
+            const float nearClip = glm::min(s_PointShadowNearClip, range * 0.5f);
+            glm::mat4 projection = glm::perspective(glm::half_pi<float>(), 1.0f, nearClip, range);
             projection[1][1] *= -1.0f;
 
             for (uint32_t face = 0; face < 6; face++)
