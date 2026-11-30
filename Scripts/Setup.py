@@ -93,9 +93,9 @@ def run(command: list[str], *, cwd: Path | None = None, environment: Mapping[str
     )
 
 
-def executable_version(executable: Path, arguments: list[str]) -> str | None:
+def executable_version(executable: Path, arguments: list[str], cwd: Path | None = None) -> str | None:
     try:
-        result = run([str(executable), *arguments], capture=True)
+        result = run([str(executable), *arguments], cwd=cwd, capture=True)
     except OSError:
         return None
     if result.returncode != 0:
@@ -443,7 +443,8 @@ def validate_environment(system: str, action: str, compiler: str) -> tuple[Path 
     require_environment_variables()
 
     dotnet = Path(os.environ["DOTNET_ROOT"]) / ("dotnet.exe" if system == "windows" else "dotnet")
-    version = executable_version(dotnet, ["--version"])
+    # Run from the repository root so global.json selects the .NET 10 SDK when newer SDKs are installed alongside it.
+    version = executable_version(dotnet, ["--version"], cwd=Path(__file__).resolve().parent.parent)
     if not version or not version.startswith("10."):
         raise SetupError(f"DOTNET_ROOT must reference a .NET 10 SDK; found '{version or 'nothing'}'.")
 
