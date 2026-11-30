@@ -56,6 +56,7 @@ void CSMain(const uint3 dispatchId : SV_DispatchThreadID)
     float3 position = origin + toLight * stepLength * (0.5 + jitter);
 
     float occlusion = 0.0;
+
     for (uint step = 0; step < uPC.StepCount; step++)
     {
         const float4 clip = mul(uFrame.Projection, float4(position, 1.0));

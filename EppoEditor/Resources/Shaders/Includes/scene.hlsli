@@ -88,8 +88,10 @@ float4 SampleMaterialTexture(const MaterialData material, const uint slot, const
 float SampleMaterialAlpha(const MaterialData material, const float2 uv)
 {
     float alpha = material.BaseColor.a;
+
     if (HasMaterialTexture(material, MATERIAL_TEXTURE_BASE_COLOR))
         alpha *= SampleMaterialTexture(material, MATERIAL_TEXTURE_BASE_COLOR, uv).a;
+
     return alpha;
 }
 

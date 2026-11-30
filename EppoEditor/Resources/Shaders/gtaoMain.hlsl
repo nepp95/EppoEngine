@@ -94,6 +94,7 @@ void CSMain(const uint3 dispatchId : SV_DispatchThreadID)
     const float noiseSample = InterleavedGradientNoise(noisePixel + float2(17.0, 31.0));
 
     float visibility = 0.0;
+
     for (uint slice = 0; slice < uPC.SliceCount; slice++)
     {
         const float phi = (float(slice) + noiseSlice) * PI / float(uPC.SliceCount);

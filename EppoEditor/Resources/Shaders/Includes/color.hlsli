@@ -28,6 +28,7 @@ float3 AgX(float3 color, const bool punchy)
         0.0784335999999992, 0.878468636469772, 0.0784336,
         0.0792237451477643, 0.0791661274605434, 0.879142973793104
     );
+
     const float minEv = -12.47393;
     const float maxEv = 4.026069;
 
@@ -50,6 +51,7 @@ float3 AgX(float3 color, const bool punchy)
         -0.0980208811401368, 1.15190312990417, -0.0980434501171241,
         -0.0990297440797205, -0.0989611768448433, 1.15107367264116
     );
+
     color = mul(color, agxTransformInverse);
     return saturate(pow(max(color, 0.0), 2.2));
 }
@@ -85,6 +87,7 @@ float3 AcesFitted(float3 color)
         0.07600, 0.90834, 0.01566,
         0.02840, 0.13383, 0.83777
     );
+
     const float3x3 outputMatrix = float3x3(
         1.60475, -0.53108, -0.07367,
         -0.10208, 1.10813, -0.00605,

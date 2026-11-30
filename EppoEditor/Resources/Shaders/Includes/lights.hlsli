@@ -149,6 +149,7 @@ bool SampleDirectionalCascade(
     const float penumbra = clamp((receiverDepth - blockerDepth) * penumbraScale, 1.0, shadow.MaxPenumbraTexels);
 
     float visible = 0.0;
+
     [unroll]
     for (uint j = 0; j < SHADOW_FILTER_SAMPLES; j++)
     {
@@ -236,6 +237,7 @@ float PointShadow(
     const float filterRadius = 1.5 * texelWorldSize;
 
     float visible = 0.0;
+
     [unroll]
     for (uint tap = 0; tap < POINT_SHADOW_SAMPLES; tap++)
     {

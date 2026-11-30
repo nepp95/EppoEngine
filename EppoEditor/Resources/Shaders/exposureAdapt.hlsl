@@ -65,6 +65,7 @@ void CSMain(const uint groupIndex : SV_GroupIndex)
     {
         // Bin 0 holds unmeterable black pixels and is left out entirely.
         float total = 0.0;
+
         for (uint bin = 1; bin < BIN_COUNT; bin++)
             total += s_Counts[bin];
 
@@ -76,6 +77,7 @@ void CSMain(const uint groupIndex : SV_GroupIndex)
             float cumulative = 0.0;
             float weightedLog = 0.0;
             float weight = 0.0;
+
             for (uint bin = 1; bin < BIN_COUNT; bin++)
             {
                 // Portion of this bin that falls inside the [low, high] percentile window.

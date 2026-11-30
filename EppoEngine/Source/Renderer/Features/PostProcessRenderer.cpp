@@ -28,6 +28,7 @@ namespace Eppo
             .Attachments = { { nvrhi::Format::RGBA16_FLOAT, s_MaxBloomMipLevels } },
             .DebugName = "Framebuffer Bloom Pyramid",
         });
+
         m_BloomMipLevels = glm::min(s_MaxBloomMipLevels, m_BloomPyramid->GetFinalImage()->GetMipLevels());
 
         m_BloomDownSamplePass = RenderUtils::CreateFullscreenPass(
@@ -110,6 +111,7 @@ namespace Eppo
         static_cast<void>(emissive->GetBindlessIndex());
 
         const auto& pyramid = m_BloomPyramid->GetFinalImage();
+
         for (uint32_t mip = 0; mip < m_BloomMipLevels; mip++)
             static_cast<void>(pyramid->GetBindlessIndex(nvrhi::TextureSubresourceSet(mip, 1, 0, 1)));
     }
@@ -144,6 +146,7 @@ namespace Eppo
         m_HistogramPass->SetInput(0, 0, context.ExposureSB);
         m_HistogramPass->SetStorage(0, 0, m_HistogramSB);
         m_HistogramPass->Bake();
+
         m_HistogramPass->Dispatch(
             context.CommandBuffer, ComputePass::GetGroupCount(context.Width, 16), ComputePass::GetGroupCount(context.Height, 16), 1,
             histogramConstants
@@ -197,6 +200,7 @@ namespace Eppo
                     ),
                     .Indices = glm::uvec4(source->GetBindlessIndex(sourceSubresource), samplerIndex, first ? 1u : 0u, 0u),
                 };
+
                 RenderUtils::DrawFullscreen(context.CommandBuffer, m_BloomDownSamplePass, pushConstants);
             }
         }
@@ -218,6 +222,7 @@ namespace Eppo
                     ),
                     .Indices = glm::uvec4(pyramid->GetBindlessIndex(sourceSubresource), samplerIndex, 0u, 0u),
                 };
+
                 RenderUtils::DrawFullscreen(context.CommandBuffer, m_BloomUpSamplePass, pushConstants);
             }
         }

@@ -19,11 +19,13 @@ namespace Eppo
         [[nodiscard]] auto GetUniqueIndices() const -> std::unordered_set<int32_t>
         {
             std::unordered_set<int32_t> indices;
+
             for (const int32_t index : { Graphics, Compute, Transfer, Present })
             {
                 if (index > -1)
                     indices.insert(index);
             }
+
             return indices;
         }
     };
