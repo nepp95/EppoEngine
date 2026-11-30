@@ -37,6 +37,7 @@ namespace Eppo
     auto PassInputs::SetStorage(const uint32_t set, const uint32_t binding, const Ref<Image>& image, const uint32_t mipLevel) -> void
     {
         EP_ASSERT(image == nullptr || image->IsStorage(), "Image bound as storage was not created with IsStorage.");
+
         SetInternal(
             set, binding, nvrhi::ResourceType::Texture_UAV, image,
             nvrhi::TextureSubresourceSet(mipLevel, 1, 0, nvrhi::TextureSubresourceSet::AllArraySlices)
@@ -57,6 +58,7 @@ namespace Eppo
         const auto& layouts = shader->GetBindingLayouts();
 
         std::unordered_map<uint32_t, nvrhi::BindingSetDesc> bindingSetDescs;
+
         for (const auto& [set, layout] : layouts)
         {
             if (layout->getBindlessDesc())
@@ -76,21 +78,25 @@ namespace Eppo
                         case nvrhi::ResourceType::Texture_SRV:
                         {
                             const auto* image = static_cast<const Image*>(input.Owner.get());
+
                             desc.bindings.push_back(
                                 nvrhi::BindingSetItem::Texture_SRV(
                                     input.Binding, image->GetTexture(), image->GetFormat(), input.Subresources
                                 )
                             );
+
                             break;
                         }
                         case nvrhi::ResourceType::Texture_UAV:
                         {
                             const auto* image = static_cast<const Image*>(input.Owner.get());
+
                             desc.bindings.push_back(
                                 nvrhi::BindingSetItem::Texture_UAV(
                                     input.Binding, image->GetTexture(), image->GetFormat(), input.Subresources, image->GetStorageDimension()
                                 )
                             );
+
                             break;
                         }
                         case nvrhi::ResourceType::Sampler:
@@ -134,6 +140,7 @@ namespace Eppo
         nvrhi::BindingSetVector bindingSets;
 
         uint32_t expectedSet = 0;
+
         for (const auto& [set, layout] : layouts)
         {
             EP_ASSERT(set == expectedSet);
@@ -147,6 +154,7 @@ namespace Eppo
                     bindingSets.push_back(descriptorManager->GetSamplerDT());
                 else
                     EP_ASSERT(false);
+
                 continue;
             }
 
@@ -175,6 +183,7 @@ namespace Eppo
     ) -> void
     {
         EP_ASSERT(resource != nullptr, "Cannot bind a null resource to a pass.");
+
         if (!resource)
             return;
 
@@ -201,6 +210,7 @@ namespace Eppo
                 .Subresources = subresources,
             }
         );
+
         Invalidate();
     }
 }

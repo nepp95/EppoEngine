@@ -65,6 +65,7 @@ float4 PSMain(const Varyings input, const bool isFrontFace : SV_IsFrontFace) : S
     const uint alphaMode = material.Flags & MATERIAL_ALPHA_MODE_MASK;
     if (alphaMode == MATERIAL_ALPHA_MODE_CUTOFF)
         clip(inputs.BaseColor.a - material.AlphaCutoff);
+
     const float alpha = alphaMode == MATERIAL_ALPHA_MODE_BLEND ? inputs.BaseColor.a : 1.0;
 
     Surface surface;
@@ -94,6 +95,7 @@ float4 PSMain(const Varyings input, const bool isFrontFace : SV_IsFrontFace) : S
 
     // Direct lighting
     float3 direct = 0.0;
+
     if (uLights.HasDirectionalLight != 0u)
     {
         const float3 L = normalize(-uLights.Directional.Direction.xyz);

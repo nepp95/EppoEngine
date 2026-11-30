@@ -680,6 +680,7 @@ TEST(Renderer, SceneRenderer_AmbientOcclusionDarkensContactCreaseOnly)
                 scene->OnRenderEditor(sceneRenderer, camera);
             }
         );
+
         return ReadRgba8(sceneRenderer->GetFinalImage());
     };
 
@@ -704,6 +705,7 @@ TEST(Renderer, TemporalAntiAliasing_JitterStaysInsidePixelAndCentersOverCycle)
 
     glm::vec2 sum(0.0f);
     std::set<std::pair<float, float>> distinct;
+
     for (uint32_t frame = 0; frame < 8; frame++)
     {
         const glm::vec2 pixels = TemporalAntiAliasingRenderer::GetJitter(frame, width, height) / pixelSize;
@@ -921,6 +923,7 @@ TEST(Renderer, SceneRenderer_TemporalAntiAliasingProducesPartialEdgeCoverage)
         scene->GetAntiAliasingSettings().Mode = mode;
         const Ref<SceneRenderer> sceneRenderer =
             CreateRef<SceneRenderer>(scene, SceneRendererSpecification{ .Width = size, .Height = size });
+
         ctx.AdvanceFrames(
             12,
             [&](float)
@@ -934,6 +937,7 @@ TEST(Renderer, SceneRenderer_TemporalAntiAliasingProducesPartialEdgeCoverage)
         const float inside = ReadPixel(image, { static_cast<int32_t>(size / 2), static_cast<int32_t>(size / 2) }).g;
 
         uint32_t partial = 0;
+
         for (int32_t y = 0; y < static_cast<int32_t>(size); y++)
         {
             for (int32_t x = 0; x < static_cast<int32_t>(size); x++)
@@ -943,6 +947,7 @@ TEST(Renderer, SceneRenderer_TemporalAntiAliasingProducesPartialEdgeCoverage)
                     partial++;
             }
         }
+
         return partial;
     };
 
@@ -1008,6 +1013,7 @@ TEST(Renderer, SceneRenderer_ScreenSpaceReflectionsMirrorSceneInFloor)
         scene->GetReflectionSettings().Enabled = reflections;
         const Ref<SceneRenderer> sceneRenderer =
             CreateRef<SceneRenderer>(scene, SceneRendererSpecification{ .Width = size, .Height = size });
+
         ctx.AdvanceFrames(
             4,
             [&](float)
@@ -1015,6 +1021,7 @@ TEST(Renderer, SceneRenderer_ScreenSpaceReflectionsMirrorSceneInFloor)
                 scene->OnRenderEditor(sceneRenderer, camera);
             }
         );
+
         return ReadRgba8(sceneRenderer->GetFinalImage());
     };
 
@@ -1089,6 +1096,7 @@ TEST(Renderer, SceneRenderer_ForwardPassBlendsAndTransmits)
                 scene->OnRenderEditor(sceneRenderer, camera);
             }
         );
+
         return ReadPixel(ReadRgba8(sceneRenderer->GetFinalImage()), { static_cast<int32_t>(size / 2), static_cast<int32_t>(size / 2) });
     };
 
@@ -1154,6 +1162,7 @@ TEST(Renderer, SceneRenderer_PointLightShadowDarkensReceiverButNotLitFace)
             scene->OnRenderEditor(sceneRenderer, camera);
         }
     );
+
     const Rgba8Readback readback = ReadRgba8(sceneRenderer->GetFinalImage());
 
     // The ray from the light through the box's center reaches the floor at (-1.5, 0, -1). A point at the same distance from
@@ -1678,6 +1687,7 @@ TEST(Renderer, SceneRenderer_AutomaticExposureIgnoresEmission)
         sphereMesh->GetMaterial(0)->EmissiveFactor = emission;
         const Ref<SceneRenderer> sceneRenderer =
             CreateRef<SceneRenderer>(scene, SceneRendererSpecification{ .Width = size, .Height = size });
+
         ctx.AdvanceFrames(
             30,
             [&](float)
@@ -1685,6 +1695,7 @@ TEST(Renderer, SceneRenderer_AutomaticExposureIgnoresEmission)
                 scene->OnRenderEditor(sceneRenderer, camera);
             }
         );
+
         return ReadRgba8(sceneRenderer->GetFinalImage());
     };
 

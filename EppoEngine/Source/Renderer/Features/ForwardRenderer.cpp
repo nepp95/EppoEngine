@@ -38,6 +38,7 @@ namespace Eppo
             .Attachments = { FramebufferTextureSpecification(sceneColor), FramebufferTextureSpecification(depth) },
             .DebugName = "Framebuffer Forward",
         });
+
         const auto framebufferInfo = framebuffer->GetFramebuffer()->getFramebufferInfo();
 
         // Premultiplied alpha: the shader scales its output by coverage.
@@ -84,6 +85,7 @@ namespace Eppo
         EP_PROFILE_FN("ForwardRenderer::Render");
 
         const ScopedGpuPass scope(context.CommandBuffer, "Forward");
+
         if (!drawList.HasTransparent())
             return;
 
@@ -113,6 +115,7 @@ namespace Eppo
         };
 
         Renderer::BeginRenderPass(context.CommandBuffer, m_ForwardPass);
+
         drawList.DrawTransparent(
             context.CommandBuffer, m_ForwardPass->GetStatistics(),
             [this](const Material& material) -> nvrhi::IGraphicsPipeline*
@@ -125,6 +128,7 @@ namespace Eppo
                 commandList->setPushConstants(&pushConstants, sizeof(PushConstants));
             }
         );
+
         Renderer::EndRenderPass(context.CommandBuffer);
     }
 }

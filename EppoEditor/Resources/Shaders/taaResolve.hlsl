@@ -104,6 +104,7 @@ void CSMain(const uint3 dispatchId : SV_DispatchThreadID)
     RWTexture2D<float4> output = ResourceDescriptorHeap[uPC.OutputIndex];
 
     const float3 centerColor = color.Load(int3(pixel, 0)).rgb;
+
     if (uPC.HasHistory == 0u)
     {
         output[pixel] = float4(centerColor, 1.0);

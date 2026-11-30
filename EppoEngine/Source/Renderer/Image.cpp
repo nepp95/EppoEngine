@@ -118,8 +118,10 @@ namespace Eppo
         EP_ASSERT(spec.Depth == 1 || (!spec.IsCubemap && spec.ArraySize == 1), "Volume textures cannot be arrays or cube maps.");
 
         auto dimension = nvrhi::TextureDimension::Texture2D;
+
         if (spec.Depth > 1)
             dimension = nvrhi::TextureDimension::Texture3D;
+
         if (spec.IsCubemap)
             dimension = spec.ArraySize > 6 ? nvrhi::TextureDimension::TextureCubeArray : nvrhi::TextureDimension::TextureCube;
         if (!spec.IsCubemap && spec.ArraySize > 1)

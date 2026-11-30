@@ -157,6 +157,7 @@ namespace Eppo
                 {
                     heapResources.front().Stage = heapResources.front().Stage | type;
                 }
+
                 return;
             }
 
@@ -228,6 +229,7 @@ namespace Eppo
                 return;
 
             Log::Info("Found {} {}", list.size(), label);
+
             for (const auto& resource : list)
                 addResource(resource, resourceType);
         };

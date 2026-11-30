@@ -139,6 +139,7 @@ void FinalizeSurface(inout Surface surface, const Texture2D dfgLut, const Sample
     surface.SheenAlpha = surface.SheenPerceptualRoughness * surface.SheenPerceptualRoughness;
     surface.SheenAlbedo = 0.0;
     surface.SheenScaling = 1.0;
+
     if (any(surface.SheenColor > 0.0))
     {
         surface.SheenAlbedo = dfgLut.SampleLevel(dfgSampler, float2(surface.NoV, surface.SheenPerceptualRoughness), 0.0).b;

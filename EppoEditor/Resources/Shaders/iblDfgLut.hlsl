@@ -47,6 +47,7 @@ float4 PSMain(const FullscreenVaryings input) : SV_Target
 
     // Sheen: uniform hemisphere sampling of H suits the Charlie distribution, which is far from GGX-shaped.
     float sheen = 0.0;
+
     for (uint k = 0u; k < sampleCount; k++)
     {
         const float2 xi = Hammersley(k, sampleCount);
@@ -60,6 +61,7 @@ float4 PSMain(const FullscreenVaryings input) : SV_Target
         if (NoL > 0.0)
             sheen += V_Neubelt(NoV, NoL) * D_Charlie(alpha, saturate(H.z)) * NoL * saturate(dot(V, H));
     }
+
     // pdf of H is 1 / 2pi; the 4 VoH converts the half-vector measure to light directions.
     sheen *= 4.0 * TWO_PI / float(sampleCount);
 

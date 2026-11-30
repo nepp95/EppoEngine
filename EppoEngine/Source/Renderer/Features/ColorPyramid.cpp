@@ -43,6 +43,7 @@ namespace Eppo
     {
         for (uint32_t mip = 0; mip < m_Image->GetMipLevels(); mip++)
             static_cast<void>(m_Image->GetBindlessIndex(nvrhi::TextureSubresourceSet(mip, 1, 0, 1)));
+
         static_cast<void>(m_Image->GetBindlessIndex());
     }
 
@@ -59,16 +60,19 @@ namespace Eppo
 
         // Every further mip halves the previous one; the source mip is read bindlessly, so its state is set by hand.
         m_DownsamplePass->Bake();
+
         for (uint32_t mip = 1; mip < m_Image->GetMipLevels(); mip++)
         {
             const nvrhi::TextureSubresourceSet sourceSubresource(mip - 1, 1, 0, 1);
             commandList->setTextureState(m_Image->GetTexture(), sourceSubresource, nvrhi::ResourceStates::ShaderResource);
 
             m_DownsamplePass->SetSubresources(nvrhi::TextureSubresourceSet(mip, 1, 0, 1));
+
             const PushConstants pushConstants{
                 .SourceIndex = m_Image->GetBindlessIndex(sourceSubresource),
                 .SamplerIndex = context.LinearClampSampler->GetBindlessIndex(),
             };
+
             RenderUtils::DrawFullscreen(context.CommandBuffer, m_DownsamplePass, pushConstants);
         }
 

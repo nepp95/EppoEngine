@@ -65,10 +65,13 @@ namespace Eppo
             const tg3_value* value = FindMember(object, key);
             if (!value)
                 return fallback;
+
             if (value->type == TG3_VALUE_REAL)
                 return static_cast<float>(value->real_val);
+
             if (value->type == TG3_VALUE_INT)
                 return static_cast<float>(value->int_val);
+
             return fallback;
         }
 
@@ -79,6 +82,7 @@ namespace Eppo
                 return fallback;
 
             glm::vec3 result = fallback;
+
             for (uint32_t i = 0; i < 3; i++)
             {
                 const auto& element = value->array_data[i];
@@ -87,6 +91,7 @@ namespace Eppo
                 else if (element.type == TG3_VALUE_INT)
                     result[static_cast<glm::length_t>(i)] = static_cast<float>(element.int_val);
             }
+
             return result;
         }
 
@@ -97,6 +102,7 @@ namespace Eppo
             const tg3_value* index = FindMember(textureInfo, "index");
             if (!index || index->type != TG3_VALUE_INT)
                 return -1;
+
             return static_cast<int32_t>(index->int_val);
         }
 
@@ -538,9 +544,11 @@ namespace Eppo
                 return renderer->GetSampler(SamplerSpecification{ .MaxAnisotropy = 16.0f });
 
             const auto& sampler = model.samplers[samplerIndex];
+
             const bool linearMin = sampler.min_filter != TG3_TEXTURE_FILTER_NEAREST &&
                 sampler.min_filter != TG3_TEXTURE_FILTER_NEAREST_MIPMAP_NEAREST &&
                 sampler.min_filter != TG3_TEXTURE_FILTER_NEAREST_MIPMAP_LINEAR;
+
             const bool linearMag = sampler.mag_filter != TG3_TEXTURE_FILTER_NEAREST;
             // An unspecified filter (-1) means "implementation defined"; give those full trilinear anisotropic filtering.
             const bool linearMip = sampler.min_filter == -1 || sampler.min_filter == TG3_TEXTURE_FILTER_NEAREST_MIPMAP_LINEAR ||
@@ -633,6 +641,7 @@ namespace Eppo
 
         std::unordered_map<uint32_t, ImageProperties> imageProperties;
         std::vector<MaterialImageIndices> materialImages(model.materials_count);
+
         for (uint32_t i = 0; i < model.materials_count; i++)
         {
             const MaterialTextureIndices textureIndices = GetMaterialTextureIndices(model, model.materials[i]);
