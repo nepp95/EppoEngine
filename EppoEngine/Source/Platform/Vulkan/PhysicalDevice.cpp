@@ -167,7 +167,7 @@ namespace Eppo
                 }
             }
 
-            if (m_QueueFamilyIndices.IsComplete())
+            if (m_QueueFamilyIndices.IsComplete() && m_QueueFamilyIndices.HasDedicatedQueues())
                 break;
         }
 
