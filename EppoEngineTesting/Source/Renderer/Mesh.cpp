@@ -537,6 +537,35 @@ TEST(Renderer, Mesh_GltfMaterial_ImportsAlphaModeCutoffAndDoubleSided)
     EXPECT_FALSE(blend->DoubleSided);
 }
 
+TEST(Renderer, Mesh_GltfMaterial_IgnoresOutOfRangeExtensionTextureIndices)
+{
+    if (!Testing::AppHarness::IsAvailable())
+        return;
+
+    // Extension texture indices are raw JSON values the loader does not check; this file has no textures at all.
+    const Testing::TempDir tempDir;
+    const std::filesystem::path path = tempDir.File("BadTextureIndices.gltf");
+    std::string source = FS::ReadText(WriteExtensionMaterialMesh(tempDir));
+    const std::string clearcoat = R"("KHR_materials_clearcoat": { "clearcoatFactor": 0.8, "clearcoatRoughnessFactor": 0.15 })";
+    const size_t position = source.find(clearcoat);
+    EP_REQUIRE(position != std::string::npos);
+    source.replace(
+        position, clearcoat.size(),
+        R"("KHR_materials_clearcoat": { "clearcoatFactor": 0.8, "clearcoatTexture": { "index": 99 }, "clearcoatRoughnessTexture": { "index": -3 } })"
+    );
+    EP_REQUIRE(FS::WriteText(path, source, true));
+
+    const Mesh mesh(path.string());
+    EP_REQUIRE(mesh.IsValid());
+
+    const Ref<Material>& coated = mesh.GetMaterial(0);
+    EP_REQUIRE(coated != nullptr);
+    EXPECT_NEAR(0.8f, coated->ClearcoatFactor, 1e-5f);
+    EXPECT_EQ(-1, coated->GetTexture(MaterialTextureSlot::Clearcoat).GetImageIndex());
+    EXPECT_EQ(nullptr, coated->GetTexture(MaterialTextureSlot::Clearcoat).Sampler);
+    EXPECT_EQ(nullptr, coated->GetTexture(MaterialTextureSlot::ClearcoatRoughness).Sampler);
+}
+
 TEST(Renderer, Mesh_GltfMaterial_ImportsKhrMaterialExtensions)
 {
     if (!Testing::AppHarness::IsAvailable())

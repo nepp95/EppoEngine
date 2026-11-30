@@ -103,14 +103,19 @@ namespace Eppo
         // glTF texture index (into model.textures) for every material texture slot.
         using MaterialTextureIndices = std::array<int32_t, static_cast<size_t>(MaterialTextureSlot::Count)>;
 
-        auto GetMaterialTextureIndices(const tg3_material& material) -> MaterialTextureIndices
+        // Indices that do not name a texture backed by an image become -1. Extension indices come straight from the JSON, and
+        // the core ones are not range-checked by the loader either, so a malformed file must not index past the arrays.
+        auto GetMaterialTextureIndices(const tg3_model& model, const tg3_material& material) -> MaterialTextureIndices
         {
             MaterialTextureIndices indices{};
             indices.fill(-1);
 
-            const auto set = [&indices](const MaterialTextureSlot slot, const int32_t index) -> void
+            const auto set = [&indices, &model](const MaterialTextureSlot slot, const int32_t index) -> void
             {
-                indices.at(static_cast<size_t>(slot)) = index;
+                const bool validTexture = index >= 0 && static_cast<uint32_t>(index) < model.textures_count;
+                const bool validImage = validTexture && model.textures[index].source >= 0 &&
+                    static_cast<uint32_t>(model.textures[index].source) < model.images_count;
+                indices.at(static_cast<size_t>(slot)) = validImage ? index : -1;
             };
 
             set(MaterialTextureSlot::BaseColor, material.pbr_metallic_roughness.base_color_texture.index);
@@ -528,10 +533,11 @@ namespace Eppo
 
         const auto resolveSampler = [&model, &renderer](const int32_t textureIndex) -> Ref<Sampler>
         {
-            if (model.textures[textureIndex].sampler < 0)
+            const int32_t samplerIndex = model.textures[textureIndex].sampler;
+            if (samplerIndex < 0 || static_cast<uint32_t>(samplerIndex) >= model.samplers_count)
                 return renderer->GetSampler(SamplerSpecification{ .MaxAnisotropy = 16.0f });
 
-            const auto& sampler = model.samplers[model.textures[textureIndex].sampler];
+            const auto& sampler = model.samplers[samplerIndex];
             const bool linearMin = sampler.min_filter != TG3_TEXTURE_FILTER_NEAREST &&
                 sampler.min_filter != TG3_TEXTURE_FILTER_NEAREST_MIPMAP_NEAREST &&
                 sampler.min_filter != TG3_TEXTURE_FILTER_NEAREST_MIPMAP_LINEAR;
@@ -599,7 +605,7 @@ namespace Eppo
             newMat->SheenRoughnessFactor = GetNumber(sheen, "sheenRoughnessFactor", 0.0f);
 
             // Images are attached once they finish loading (see ProcessImages); samplers are known now.
-            const MaterialTextureIndices textureIndices = GetMaterialTextureIndices(material);
+            const MaterialTextureIndices textureIndices = GetMaterialTextureIndices(model, material);
             for (size_t slot = 0; slot < textureIndices.size(); slot++)
             {
                 if (const int32_t textureIndex = textureIndices.at(slot); textureIndex >= 0)
@@ -629,14 +635,14 @@ namespace Eppo
         std::vector<MaterialImageIndices> materialImages(model.materials_count);
         for (uint32_t i = 0; i < model.materials_count; i++)
         {
-            const MaterialTextureIndices textureIndices = GetMaterialTextureIndices(model.materials[i]);
+            const MaterialTextureIndices textureIndices = GetMaterialTextureIndices(model, model.materials[i]);
             auto& images = materialImages[i];
             images.fill(-1);
 
             for (size_t slotIndex = 0; slotIndex < textureIndices.size(); slotIndex++)
             {
                 const int32_t textureIndex = textureIndices.at(slotIndex);
-                if (textureIndex < 0 || model.textures[textureIndex].source < 0)
+                if (textureIndex < 0)
                     continue;
 
                 const auto slot = static_cast<MaterialTextureSlot>(slotIndex);
