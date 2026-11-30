@@ -44,6 +44,7 @@ namespace Eppo
                 Utils::GenerateRandomFloat(0.0f, 1.0f) * 2.0f - 1.0f,
                 Utils::GenerateRandomFloat(0.0f, 1.0f),
             };
+
             sample = glm::normalize(sample) * Utils::GenerateRandomFloat(0.0f, 1.0f);
 
             const float t = static_cast<float>(i) / static_cast<float>(s_KernelSize - 1);

@@ -142,6 +142,7 @@ TEST(Scene, SceneSerializer_Version1Scene_MigratesLightingToPhysicalUnits)
 
     const Testing::TempDir dir;
     const auto path = dir.File("legacy.epscene");
+
     {
         std::ofstream stream(path);
         stream << legacyScene;

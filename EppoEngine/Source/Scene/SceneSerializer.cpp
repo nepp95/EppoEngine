@@ -51,10 +51,13 @@ namespace Eppo
         {
             if (tonemapper == "AgXPunchy")
                 return Tonemapper::AgXPunchy;
+
             if (tonemapper == "PbrNeutral")
                 return Tonemapper::PbrNeutral;
+
             if (tonemapper == "Aces")
                 return Tonemapper::Aces;
+
             return Tonemapper::AgX;
         }
     }
