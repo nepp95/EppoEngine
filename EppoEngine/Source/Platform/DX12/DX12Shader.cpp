@@ -231,6 +231,7 @@ namespace Eppo
                 // Typed buffers (Buffer<T> / RWBuffer<T>) share their input type with textures; only the dimension tells
                 // them apart.
                 nvrhi::ResourceType bindingType = resourceType;
+
                 if (resource.Dimension == D3D_SRV_DIMENSION_BUFFER)
                 {
                     if (resourceType == nvrhi::ResourceType::Texture_UAV)

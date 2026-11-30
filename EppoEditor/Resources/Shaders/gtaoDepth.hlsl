@@ -38,6 +38,7 @@ void CSMain(const uint3 dispatchId : SV_DispatchThreadID)
     }
 
     const int2 sourcePixel = int2(dispatchId.xy) * 2;
+
     const float4 depths = float4(
         source.Load(int3(sourcePixel, 0)), source.Load(int3(sourcePixel + int2(1, 0), 0)), source.Load(int3(sourcePixel + int2(0, 1), 0)),
         source.Load(int3(sourcePixel + int2(1, 1), 0))

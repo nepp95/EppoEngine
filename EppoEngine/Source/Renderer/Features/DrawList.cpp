@@ -51,6 +51,7 @@ namespace Eppo
                             .MaterialIndex = static_cast<uint32_t>(m_MaterialData.size()),
                         }
                     );
+
                     m_MaterialData.emplace_back(PackMaterial(*primitive.Material));
 
                     if (!primitive.Material->IsTransparent())
@@ -99,6 +100,7 @@ namespace Eppo
 
         // Draw indices address m_DrawData, which holds every primitive; skipped primitives still consume one.
         uint32_t drawIndex = 0;
+
         for (const auto& command : m_Commands | std::views::values)
         {
             const uint32_t instanceCount = static_cast<uint32_t>(command.Transforms.size()) * instanceMultiplier;
@@ -108,6 +110,7 @@ namespace Eppo
                 state.vertexBuffers = {
                     nvrhi::VertexBufferBinding{ .buffer = submesh.VertexBuffer->GetBuffer(), .slot = 0, .offset = 0 }
                 };
+
                 state.indexBuffer =
                     nvrhi::IndexBufferBinding{ .buffer = submesh.IndexBuffer->GetBuffer(), .format = nvrhi::Format::R32_UINT, .offset = 0 };
 
@@ -129,14 +132,17 @@ namespace Eppo
                         .startIndexLocation = primitive.FirstIndex,
                         .startVertexLocation = primitive.FirstVertex,
                     };
+
                     commandList->drawIndexed(drawArgs);
 
                     statistics.DrawCalls++;
                     statistics.Vertices += static_cast<uint32_t>(primitive.VertexCount) * instanceCount;
                     statistics.Indices += static_cast<uint32_t>(primitive.IndexCount) * instanceCount;
                 }
+
                 statistics.Submeshes++;
             }
+
             statistics.Instances += instanceCount;
             statistics.Meshes++;
         }

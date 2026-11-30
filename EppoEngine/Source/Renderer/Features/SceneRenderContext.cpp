@@ -24,6 +24,7 @@ namespace Eppo
                     .Height = specification.Height,
                     .DebugName = std::format("Framebuffer {}", specification.Name),
                 };
+
                 for (const nvrhi::Format format : specification.Formats)
                     framebufferSpec.Attachments.Attachments.emplace_back(format);
 
@@ -68,6 +69,7 @@ namespace Eppo
                 .vertexCount = 3,
                 .instanceCount = instanceCount,
             };
+
             commandBuffer->GetCommandList()->draw(drawArgs);
 
             auto& statistics = pass->GetStatistics();

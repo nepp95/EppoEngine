@@ -53,10 +53,12 @@ float4 PSMain(FullscreenVaryings input) : SV_Target
             (d + e + g + h) * 0.25,
             (e + f + h + i) * 0.25,
         };
+
         const float boxWeights[5] = { 0.5, 0.125, 0.125, 0.125, 0.125 };
 
         float3 result = 0.0;
         float totalWeight = 0.0;
+
         [unroll]
         for (uint index = 0; index < 5; index++)
         {
@@ -64,6 +66,7 @@ float4 PSMain(FullscreenVaryings input) : SV_Target
             result += groups[index] * weight;
             totalWeight += weight;
         }
+
         return float4(result / totalWeight, 1.0);
     }
 
