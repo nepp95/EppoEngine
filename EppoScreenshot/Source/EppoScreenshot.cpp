@@ -43,6 +43,7 @@ namespace Eppo
             // its shader sources. The error_code overloads keep a bad path a reported error instead of an exception.
             std::error_code error;
             options.ProjectPath = std::filesystem::absolute(options.ProjectPath, error);
+
             if (!error)
                 options.OutputPath = std::filesystem::absolute(options.OutputPath, error);
 
