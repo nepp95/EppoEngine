@@ -653,8 +653,7 @@ TEST(Renderer, SceneRenderer_AlphaMaskMatchesGeometryAndDirectionalShadow)
     scene->GetSsaoSettings().Intensity = 0.0f;
     scene->GetBloomSettings().Intensity = 0.0f;
 
-    const Ref<Mesh> casterMesh =
-        project.Manager()->GetOrLoadAsset<Mesh>(static_cast<uint64_t>(MeshPrimitiveType::Sphere));
+    const Ref<Mesh> casterMesh = project.Manager()->GetOrLoadAsset<Mesh>(static_cast<uint64_t>(MeshPrimitiveType::Sphere));
     EP_REQUIRE(casterMesh != nullptr);
     const Ref<Material>& casterMaterial = casterMesh->GetMaterial(0);
     casterMaterial->AlphaMode = MaterialAlphaMode::Mask;
@@ -678,8 +677,7 @@ TEST(Renderer, SceneRenderer_AlphaMaskMatchesGeometryAndDirectionalShadow)
     sun.GetComponent<TransformComponent>().Rotation.z = glm::radians(30.0f);
 
     constexpr uint32_t size = 256u;
-    const Ref<SceneRenderer> sceneRenderer =
-        CreateRef<SceneRenderer>(scene, SceneRendererSpecification{ .Width = size, .Height = size });
+    const Ref<SceneRenderer> sceneRenderer = CreateRef<SceneRenderer>(scene, SceneRendererSpecification{ .Width = size, .Height = size });
     EditorCamera camera(glm::vec3(0.0f, 5.0f, 16.0f), -32.0f, -90.0f);
     camera.SetViewportSize(size, size);
 
@@ -741,8 +739,7 @@ TEST(Renderer, SceneRenderer_DoubleSidedMaterialRendersFromBothSides)
     triangle.GetComponent<TransformComponent>().Scale = glm::vec3(2.0f);
 
     constexpr uint32_t size = 128u;
-    const Ref<SceneRenderer> sceneRenderer =
-        CreateRef<SceneRenderer>(scene, SceneRendererSpecification{ .Width = size, .Height = size });
+    const Ref<SceneRenderer> sceneRenderer = CreateRef<SceneRenderer>(scene, SceneRendererSpecification{ .Width = size, .Height = size });
     EditorCamera frontCamera(glm::vec3(0.0f, 0.0f, 4.0f), 0.0f, -90.0f);
     EditorCamera backCamera(glm::vec3(0.0f, 0.0f, -4.0f), 0.0f, 90.0f);
     frontCamera.SetViewportSize(size, size);
@@ -806,8 +803,7 @@ TEST(Renderer, SceneRenderer_DirectionalShadowIncludesOffFrustumCasterInOuterCas
     sun.GetComponent<TransformComponent>().Rotation.x = glm::radians(60.0f);
 
     constexpr uint32_t size = 256u;
-    const Ref<SceneRenderer> sceneRenderer =
-        CreateRef<SceneRenderer>(scene, SceneRendererSpecification{ .Width = size, .Height = size });
+    const Ref<SceneRenderer> sceneRenderer = CreateRef<SceneRenderer>(scene, SceneRendererSpecification{ .Width = size, .Height = size });
     EditorCamera camera(glm::vec3(0.0f), 0.0f, -90.0f);
     camera.SetViewportSize(size, size);
 
@@ -1097,6 +1093,80 @@ TEST(Renderer, SceneRenderer_RoughIblSuppressesHighFrequencyFireflies)
 
 // Regression: the Tracy GPU context must be set up on its own command buffer, not by wrapping an
 // nvrhi command list, which double-began/re-submitted the buffer and tripped Vulkan validation.
+// Emission is display-relative and bypasses exposure, so automatic exposure must not meter it. If it did, an
+// emissive surface would read brighter the darker the exposure got, and a view dominated by one would drive the
+// exposure to its maximum and black out everything else. A sky-lit grey box must look the same whether the sphere
+// filling most of the view behind it emits or not.
+TEST(Renderer, SceneRenderer_AutomaticExposureIgnoresEmission)
+{
+    Testing::TestContext ctx;
+    if (!ctx.IsAvailable())
+        return;
+
+    PrimitiveProjectFixture project;
+    const Ref<Scene> scene = ctx.GetScene();
+    auto& exposure = scene->GetExposureSettings();
+    exposure.Mode = ExposureMode::Automatic;
+    exposure.AdaptationSpeedUp = 50.0f;
+    exposure.AdaptationSpeedDown = 50.0f;
+
+    auto& environment = scene->GetEnvironmentSettings();
+    environment.ZenithColor = glm::vec3(1.0f);
+    environment.HorizonColor = glm::vec3(1.0f);
+    environment.GroundColor = glm::vec3(1.0f);
+    environment.Intensity = 0.5f * s_LightScale;
+    scene->GetBloomSettings().Intensity = 0.0f;
+
+    const auto& assetManager = Project::GetActive()->GetAssetManager();
+    const Ref<Mesh> boxMesh = assetManager->GetOrLoadAsset<Mesh>(static_cast<uint64_t>(MeshPrimitiveType::Cube));
+    const Ref<Mesh> sphereMesh = assetManager->GetOrLoadAsset<Mesh>(static_cast<uint64_t>(MeshPrimitiveType::Sphere));
+    EP_REQUIRE(boxMesh != nullptr && sphereMesh != nullptr);
+    boxMesh->GetMaterial(0)->BaseColor = glm::vec4(0.5f, 0.5f, 0.5f, 1.0f);
+    boxMesh->GetMaterial(0)->Roughness = 1.0f;
+    sphereMesh->GetMaterial(0)->BaseColor = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+    sphereMesh->GetMaterial(0)->Roughness = 1.0f;
+
+    Entity box = scene->CreateEntity("Box");
+    box.AddComponent<MeshComponent>().MeshHandle = static_cast<uint64_t>(MeshPrimitiveType::Cube);
+    box.GetComponent<TransformComponent>().Translation = { -0.3f, -0.25f, 2.0f };
+    box.GetComponent<TransformComponent>().Scale = glm::vec3(0.08f);
+
+    // Covers well over half the frame, so it fills the metering window (50th to 95th percentile) on its own.
+    Entity sphere = scene->CreateEntity("Emitter");
+    sphere.AddComponent<MeshComponent>().MeshHandle = static_cast<uint64_t>(MeshPrimitiveType::Sphere);
+    sphere.GetComponent<TransformComponent>().Scale = glm::vec3(1.5f);
+
+    constexpr uint32_t size = 96u;
+    EditorCamera camera(glm::vec3(0.0f, 0.0f, 3.0f), 0.0f, -90.0f);
+    camera.SetViewportSize(size, size);
+
+    // A fresh renderer per run, so the second does not inherit the first one's adapted exposure.
+    const auto render = [&](const glm::vec3& emission) -> Rgba8Readback
+    {
+        sphereMesh->GetMaterial(0)->EmissiveFactor = emission;
+        const Ref<SceneRenderer> sceneRenderer =
+            CreateRef<SceneRenderer>(scene, SceneRendererSpecification{ .Width = size, .Height = size });
+        ctx.AdvanceFrames(
+            30,
+            [&](float)
+            {
+                scene->OnRenderEditor(sceneRenderer, camera);
+            }
+        );
+        return ReadRgba8(sceneRenderer->GetFinalImage());
+    };
+
+    const Rgba8Readback dark = render(glm::vec3(0.0f));
+    const Rgba8Readback emitting = render(glm::vec3(2.0f));
+
+    const glm::ivec2 boxPixel = ProjectToPixel(camera, glm::vec3(-0.3f, -0.25f, 2.08f), size, size);
+    const float boxWithoutEmission = AverageLuminance(dark, boxPixel, 1);
+    const float boxWithEmission = AverageLuminance(emitting, boxPixel, 1);
+
+    EXPECT_GT(boxWithoutEmission, 0.1f);
+    EXPECT_NEAR(boxWithoutEmission, boxWithEmission, 0.08f);
+}
+
 TEST(Renderer, VulkanGpuProfiler_Construction_EmitsNoVulkanValidationErrors)
 {
     if (!Testing::AppHarness::IsAvailable())
