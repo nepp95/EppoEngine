@@ -17,10 +17,12 @@ namespace Eppo
         {
             ScreenshotCamera camera;
             char trailing = 0;
+
             const int count = std::sscanf(
                 text.c_str(), "%f,%f,%f,%f,%f%c", &camera.Position.x, &camera.Position.y, &camera.Position.z, &camera.Pitch, &camera.Yaw,
                 &trailing
             );
+
             return count == 5 ? std::optional(camera) : std::nullopt;
         }
     }
@@ -65,6 +67,7 @@ Exit code 0 means the PNG was written.)";
             // An option never takes another option as its value: "--project --output x.png" lacks the project.
             if (i + 1 >= argc || std::string_view(argv[i + 1]).starts_with("--"))
                 return std::format("Missing value for '{}'.", argument);
+
             const std::string value = argv[++i];
 
             if (argument == "--project")
@@ -80,11 +83,13 @@ Exit code 0 means the PNG was written.)";
                 uint32_t number = 0;
                 if (!ParseUnsigned(value, number))
                     return std::format("'{}' expects a positive whole number, got '{}'.", argument, value);
+
                 (argument == "--width" ? options.Width : argument == "--height" ? options.Height : options.Frames) = number;
             }
             else if (argument == "--camera")
             {
                 options.Camera = ParseCamera(value);
+
                 if (!options.Camera)
                     return std::format("'--camera' expects x,y,z,pitch,yaw, got '{}'.", value);
             }
@@ -105,6 +110,7 @@ Exit code 0 means the PNG was written.)";
 
         if (options.ProjectPath.empty())
             return std::string("'--project' is required.");
+
         if (options.OutputPath.empty())
             return std::string("'--output' is required.");
 

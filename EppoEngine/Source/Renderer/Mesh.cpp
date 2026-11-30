@@ -600,6 +600,7 @@ namespace Eppo
 
             // Images are attached once they finish loading (see ProcessImages); samplers are known now.
             const MaterialTextureIndices textureIndices = GetMaterialTextureIndices(model, material);
+
             for (size_t slot = 0; slot < textureIndices.size(); slot++)
             {
                 if (const int32_t textureIndex = textureIndices.at(slot); textureIndex >= 0)

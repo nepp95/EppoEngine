@@ -43,6 +43,7 @@ namespace Eppo
                 m_Options.Scene.empty() ? "Could not load the project's start scene."
                                         : std::format("Could not load scene '{}'.", m_Options.Scene)
             );
+
             return;
         }
 
@@ -97,6 +98,7 @@ namespace Eppo
                 CaptureAndClose();
                 return;
             }
+
             m_SettledFrames++;
         }
 
