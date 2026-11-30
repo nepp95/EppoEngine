@@ -11,6 +11,7 @@ All of a frame is recorded in one render command (`SceneRenderer::RecordFrame`):
 | Step | Owner | Shader(s) | Output |
 | --- | --- | --- | --- |
 | Upload | `SceneRenderer` + features | — | frame, light, shadow, environment buffers; draw list |
+| Atmosphere (physical sky only) | `AtmosphereRenderer` | `atmosphereTransmittance`, `atmosphereMultiScattering` (when the atmosphere changes), `atmosphereSkyView` (compute) | atmosphere LUTs |
 | Environment bake (only when the sky changed) | `EnvironmentRenderer` | `iblSkyToCube`, `iblEnvironmentMip`, `iblIrradiance`, `iblPrefilter`, `iblDfgLut` (once) | environment / irradiance / prefilter cubes, DFG LUT |
 | Shadow maps | `ShadowRenderer` | `shadowDepth` | 4 directional cascades, point light cube array |
 | G-buffer | `SceneRenderer` | `geometry` | GB0-GB4 + depth (layout in `Includes/gbuffer.hlsli`), opaque and masked materials only |
@@ -19,6 +20,7 @@ All of a frame is recorded in one render command (`SceneRenderer::RecordFrame`):
 | Screen-space reflections | `ReflectionRenderer` | `ssrHiZ`, `ssrTrace` (compute) | reflected radiance + confidence |
 | Deferred lighting | `SceneRenderer` | `lighting` | pre-exposed HDR scene color |
 | Sky | `EnvironmentRenderer` | `skybox` | background pixels of the scene color |
+| Volumetric fog (when enabled) | `VolumetricFogRenderer` | `volumetricFogInject`, `volumetricFogIntegrate` (compute), `volumetricFogApply` | froxel volume, composited over the scene color |
 | Transmission source (only with transmissive draws) | `ForwardRenderer` | `downsample` | mip-mapped copy of the opaque scene color |
 | Forward | `ForwardRenderer` | `forward` | blended and transmissive surfaces, back to front, over the scene color |
 | Temporal anti-aliasing | `TemporalAntiAliasingRenderer` | `taaResolve` (compute) | resolved HDR scene color (the input of every later step) |
@@ -39,6 +41,10 @@ Lighting is photometric, so a scene lit like the real world needs an exposure li
 - Exposure is **EV100**, manual or automatic (histogram metering). Lighting is *pre-exposed*: every pass that
   outputs radiance multiplies by `ExposureData::Exposure` before storing it, which keeps physical values inside
   half-float range. Shaders read it from the exposure structured buffer.
+
+With `EnvironmentSettings::PhysicalSky`, the directional light's intensity is the sunlight **outside** the
+atmosphere (about 120,000 lux). The atmosphere attenuates and tints it before any lighting pass sees it, and the sky's
+luminance follows from it, so `EnvironmentSettings::Intensity` is not used.
 
 Scenes saved before version 2 used unitless intensities; `SceneSerializer` converts them on load
 (see `SceneSerializer_Version1Scene_MigratesLightingToPhysicalUnits`).
@@ -105,6 +111,41 @@ left the screen. Confidence also fades near screen edges, for rays towards the c
 
 The lighting pass blends the result over the prefiltered environment for the base specular lobe by confidence.
 Clearcoat, sheen and transparent surfaces keep using the environment only.
+
+## Physical sky
+
+`AtmosphereRenderer` implements Hillaire 2020 ("A Scalable and Production Ready Sky and Atmosphere Rendering
+Technique") for an Earth-like planet (`Includes/atmosphere.hlsli`, distances in km). Rayleigh and Mie scattering
+thin out exponentially with altitude, and ozone absorbs in a layer around 25 km. `AtmosphereSettings` scales each
+relative to Earth.
+
+- The transmittance LUT (256x64) and multiple scattering LUT (32x32) depend only on the medium. They are rebuilt when
+  `AtmosphereSettings` changes.
+- The sky view LUT (192x108) holds in-scattered light around the camera for the current sun and altitude. It is
+  rebuilt every frame. The sky pass samples it per pixel and adds the sun disk (with limb darkening). Below the
+  horizon it adds the lit ground, seen through the air in between.
+- The environment cube is baked from the same model, without the sun disk, which the directional light provides
+  with shadows. It is rebaked when the sun's direction or color changes, or when the camera's altitude changes by
+  50 m. The cube holds luminance per lux of sunlight, so changing the sun's intensity does not rebake.
+- `SceneRenderer` multiplies the directional light by the CPU-integrated transmittance towards the sun
+  (`AtmosphereRenderer::ComputeTransmittance`). Every pass that reads `LightData` therefore sees a dimmer, redder
+  sun near the horizon, and no sun after it sets.
+- There is no aerial perspective volume: distant geometry is not hazed by the atmosphere itself. Use volumetric fog
+  for haze within the scene.
+
+## Volumetric fog
+
+`VolumetricFogRenderer` fills a froxel grid (16x16 pixel tiles, 64 depth slices distributed quadratically up to
+`MaxDistance`) with exponential height fog.
+
+- **Inject.** Each froxel computes the light it scatters towards the camera: the sun through a single comparison
+  tap of the cascades (`DirectionalShadowSingleTap`), every point light through its cube (`PointShadowSingleTap`),
+  and the sky from the irradiance cube, isotropically. The Henyey-Greenstein phase uses `Anisotropy`.
+- **Integrate.** Each column is integrated front to back with the analytic per-slice integral.
+- **Apply.** The result is composited over the opaque scene and sky (`color * transmittance + in-scattering`). The
+  forward pass applies the same volume to transparent surfaces at their own depth.
+
+Froxel sample depths are jittered per frame, and temporal anti-aliasing resolves the noise.
 
 ## Shader conventions
 

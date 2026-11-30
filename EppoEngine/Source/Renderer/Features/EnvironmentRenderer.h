@@ -1,14 +1,15 @@
 #pragma once
 
 #include "Asset/Asset.h"
+#include "Renderer/Features/AtmosphereRenderer.h"
 #include "Renderer/Features/SceneRenderContext.h"
+#include "Renderer/Features/SceneRenderData.h"
+#include "Scene/Scene.h"
 
 namespace Eppo
 {
-    struct EnvironmentSettings;
-
     // Owns the scene's sky and its image based lighting:
-    //   environment cube - the sky (HDR skybox or procedural gradient) with a full mip chain
+    //   environment cube - the sky (HDR skybox, procedural gradient or physical atmosphere) with a full mip chain
     //   irradiance cube  - cosine-convolved environment for diffuse light
     //   prefilter cube   - GGX-convolved environment, one roughness per mip, for specular light
     //   DFG LUT          - view-independent split-sum terms, baked once
@@ -18,8 +19,9 @@ namespace Eppo
     public:
         explicit EnvironmentRenderer(const Ref<Framebuffer>& sceneColor);
 
-        // Decides on the main thread whether the sky must be rebaked this frame.
-        auto Prepare(const EnvironmentSettings& settings) -> void;
+        // Decides on the main thread whether the sky must be rebaked this frame. The physical sky follows the
+        // directional light in `lights` and the camera's altitude.
+        auto Prepare(const EnvironmentSettings& settings, const LightData& lights, const glm::vec3& cameraPosition) -> void;
         auto Upload(const nvrhi::CommandListHandle& commandList) -> void;
         // Records any pending bakes. Must run before the passes that read the environment.
         auto Bake(const SceneRenderContext& context) -> void;
@@ -29,6 +31,13 @@ namespace Eppo
         [[nodiscard]] auto GetEnvironmentBuffer() const -> const Ref<UniformBuffer>& { return m_EnvironmentUB; }
         [[nodiscard]] auto GetSkyPass() const -> const Ref<RenderPass>& { return m_SkyPass; }
         [[nodiscard]] auto GetEnvironmentCube() const -> const Ref<Image>& { return m_EnvironmentCube; }
+        // Fraction of the directional light that reaches the ground through the physical atmosphere (1 without it).
+        [[nodiscard]] auto GetSunTransmittance() const -> glm::vec3
+        {
+            return m_PhysicalSky ? m_Atmosphere->GetSunTransmittance() : glm::vec3(1.0f);
+        }
+        [[nodiscard]] auto GetAtmosphereBuffer() const -> const Ref<UniformBuffer>& { return m_Atmosphere->GetAtmosphereBuffer(); }
+        [[nodiscard]] auto GetAtmospherePasses() const -> std::vector<Ref<ComputePass>> { return m_Atmosphere->GetPasses(); }
 
     private:
         struct SkySource
@@ -38,6 +47,11 @@ namespace Eppo
             glm::vec3 HorizonColor{ 0.0f };
             glm::vec3 GroundColor{ 0.0f };
             bool ClampSun = false;
+            bool Physical = false;
+            AtmosphereSettings Atmosphere{};
+            glm::vec3 SunDirection{ 0.0f };
+            glm::vec3 SunColor{ 0.0f };
+            float CameraAltitude = 0.0f; // quantized, so small vertical camera moves do not rebake
 
             auto operator==(const SkySource&) const -> bool = default;
         };
@@ -56,8 +70,11 @@ namespace Eppo
             uint32_t PrefilterCubeIndex;
             uint32_t DfgLutIndex;
             uint32_t SamplerIndex;
-            uint32_t Padding;
+            uint32_t PhysicalSky;
         } m_EnvironmentData{};
+
+        ScopedPtr<AtmosphereRenderer> m_Atmosphere;
+        bool m_PhysicalSky = false;
 
         Ref<UniformBuffer> m_EnvironmentUB = nullptr;
         Ref<UniformBuffer> m_CubeFacesUB = nullptr;

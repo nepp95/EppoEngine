@@ -109,6 +109,8 @@ namespace Eppo
         m_AmbientOcclusionRenderer = CreateScopedPtr<AmbientOcclusionRenderer>(m_Context.Width, m_Context.Height);
         m_EnvironmentRenderer = CreateScopedPtr<EnvironmentRenderer>(m_LightingPass->GetFramebuffer());
         m_ReflectionRenderer = CreateScopedPtr<ReflectionRenderer>(m_Context.Width, m_Context.Height);
+        m_VolumetricFogRenderer =
+            CreateScopedPtr<VolumetricFogRenderer>(m_Context.Width, m_Context.Height, m_LightingPass->GetFramebuffer());
         m_ForwardRenderer = CreateScopedPtr<ForwardRenderer>(m_Context.Width, m_Context.Height);
         m_TemporalAntiAliasingRenderer = CreateScopedPtr<TemporalAntiAliasingRenderer>(m_Context.Width, m_Context.Height);
         m_PostProcessRenderer = CreateScopedPtr<PostProcessRenderer>(m_Context.Width, m_Context.Height);
@@ -164,22 +166,26 @@ namespace Eppo
         };
 
         const std::vector<Row> rows{
-            { .Label = m_ShadowRenderer->GetDirectionalPass()->GetName(),  .Passes = { m_ShadowRenderer->GetDirectionalPass() }           },
-            { .Label = m_ShadowRenderer->GetPointPass()->GetName(),        .Passes = { m_ShadowRenderer->GetPointPass() }                 },
-            { .Label = m_GeometryPass->GetName(),                          .Passes = { m_GeometryPass }                                   },
-            { .Label = "Contact Shadows",                                  .ComputePasses = { m_ShadowRenderer->GetContactShadowPass() }  },
-            { .Label = "GTAO",                                             .ComputePasses = m_AmbientOcclusionRenderer->GetPasses()       },
-            { .Label = "SSR",                                              .ComputePasses = m_ReflectionRenderer->GetPasses()             },
-            { .Label = m_LightingPass->GetName(),                          .Passes = { m_LightingPass }                                   },
-            { .Label = m_EnvironmentRenderer->GetSkyPass()->GetName(),     .Passes = { m_EnvironmentRenderer->GetSkyPass() }              },
-            { .Label = "Forward",                                          .Passes = m_ForwardRenderer->GetPasses()                       },
-            { .Label = "TAA",                                              .ComputePasses = { m_TemporalAntiAliasingRenderer->GetPass() } },
-            { .Label = "SSR History",                                      .Passes = { m_ReflectionRenderer->GetHistoryPass() }           },
-            { .Label = "Exposure",                                         .ComputePasses = m_PostProcessRenderer->GetExposurePasses()    },
-            { .Label = "Bloom Downsample",                                 .Passes = { m_PostProcessRenderer->GetBloomPasses().at(0) }    },
-            { .Label = "Bloom Upsample",                                   .Passes = { m_PostProcessRenderer->GetBloomPasses().at(1) }    },
-            { .Label = m_PostProcessRenderer->GetTonemapPass()->GetName(), .Passes = { m_PostProcessRenderer->GetTonemapPass() }          },
-            { .Label = m_WireframePass->GetName(),                         .Passes = { m_WireframePass }                                  },
+            { .Label = m_ShadowRenderer->GetDirectionalPass()->GetName(), .Passes = { m_ShadowRenderer->GetDirectionalPass() } },
+            { .Label = m_ShadowRenderer->GetPointPass()->GetName(), .Passes = { m_ShadowRenderer->GetPointPass() } },
+            { .Label = m_GeometryPass->GetName(), .Passes = { m_GeometryPass } },
+            { .Label = "Contact Shadows", .ComputePasses = { m_ShadowRenderer->GetContactShadowPass() } },
+            { .Label = "GTAO", .ComputePasses = m_AmbientOcclusionRenderer->GetPasses() },
+            { .Label = "SSR", .ComputePasses = m_ReflectionRenderer->GetPasses() },
+            { .Label = m_LightingPass->GetName(), .Passes = { m_LightingPass } },
+            { .Label = "Atmosphere", .ComputePasses = m_EnvironmentRenderer->GetAtmospherePasses() },
+            { .Label = m_EnvironmentRenderer->GetSkyPass()->GetName(), .Passes = { m_EnvironmentRenderer->GetSkyPass() } },
+            { .Label = "Volumetric Fog",
+             .Passes = { m_VolumetricFogRenderer->GetApplyPass() },
+             .ComputePasses = m_VolumetricFogRenderer->GetPasses() },
+            { .Label = "Forward", .Passes = m_ForwardRenderer->GetPasses() },
+            { .Label = "TAA", .ComputePasses = { m_TemporalAntiAliasingRenderer->GetPass() } },
+            { .Label = "SSR History", .Passes = { m_ReflectionRenderer->GetHistoryPass() } },
+            { .Label = "Exposure", .ComputePasses = m_PostProcessRenderer->GetExposurePasses() },
+            { .Label = "Bloom Downsample", .Passes = { m_PostProcessRenderer->GetBloomPasses().at(0) } },
+            { .Label = "Bloom Upsample", .Passes = { m_PostProcessRenderer->GetBloomPasses().at(1) } },
+            { .Label = m_PostProcessRenderer->GetTonemapPass()->GetName(), .Passes = { m_PostProcessRenderer->GetTonemapPass() } },
+            { .Label = m_WireframePass->GetName(), .Passes = { m_WireframePass } },
         };
 
         ImGui::Begin("Scene Renderer");
@@ -383,6 +389,7 @@ namespace Eppo
         m_AmbientOcclusionRenderer->Resize(width, height);
         m_ShadowRenderer->Resize(width, height);
         m_ReflectionRenderer->Resize(width, height);
+        m_VolumetricFogRenderer->Resize(width, height);
         m_ForwardRenderer->Resize(width, height);
         m_TemporalAntiAliasingRenderer->Resize(width, height);
         m_PostProcessRenderer->Resize(width, height);
@@ -423,7 +430,11 @@ namespace Eppo
         {
             m_AmbientOcclusionRenderer->Prepare(m_Scene->GetAmbientOcclusionSettings());
             m_ReflectionRenderer->Prepare(m_Scene->GetReflectionSettings());
-            m_EnvironmentRenderer->Prepare(m_Scene->GetEnvironmentSettings());
+            m_VolumetricFogRenderer->Prepare(m_Scene->GetVolumetricFogSettings());
+            m_EnvironmentRenderer->Prepare(m_Scene->GetEnvironmentSettings(), m_LightData, glm::vec3(m_FrameData.CameraPosition));
+            // The physical atmosphere attenuates and tints sunlight on its way down.
+            const glm::vec3 sunTransmittance = m_EnvironmentRenderer->GetSunTransmittance();
+            m_LightData.Directional.Illuminance *= glm::vec4(sunTransmittance, 1.0f);
             m_PostProcessRenderer->Prepare(m_Scene->GetExposureSettings(), m_Scene->GetBloomSettings(), m_Scene->GetTonemapSettings());
         }
 
@@ -462,6 +473,11 @@ namespace Eppo
             pass->GetStatistics() = {};
         m_ReflectionRenderer->GetHistoryPass()->GetStatistics() = {};
         m_TemporalAntiAliasingRenderer->GetPass()->GetStatistics() = {};
+        for (const auto& pass : m_EnvironmentRenderer->GetAtmospherePasses())
+            pass->GetStatistics() = {};
+        for (const auto& pass : m_VolumetricFogRenderer->GetPasses())
+            pass->GetStatistics() = {};
+        m_VolumetricFogRenderer->GetApplyPass()->GetStatistics() = {};
 
         UploadRenderData();
 
@@ -476,9 +492,13 @@ namespace Eppo
 
         LightingPass();
         m_EnvironmentRenderer->RenderSky(m_Context, gbuffer->GetDepthImage());
+        m_VolumetricFogRenderer->Render(
+            m_Context, gbuffer->GetDepthImage(), m_ShadowRenderer->GetShadowBuffer(), m_EnvironmentRenderer->GetEnvironmentBuffer()
+        );
         m_ForwardRenderer->Render(
             m_Context, m_DrawList, m_LightingPass->GetFramebuffer()->GetFinalImage(), gbuffer->GetDepthImage(),
-            m_ShadowRenderer->GetShadowBuffer(), m_EnvironmentRenderer->GetEnvironmentBuffer()
+            m_ShadowRenderer->GetShadowBuffer(), m_EnvironmentRenderer->GetEnvironmentBuffer(), m_VolumetricFogRenderer->GetFogBuffer(),
+            m_VolumetricFogRenderer->GetVolume()
         );
 
         // Everything after this point sees the anti-aliased image; it is also what the next frame reflects.
@@ -508,6 +528,8 @@ namespace Eppo
         m_DrawList.Upload(commandList);
         m_ShadowRenderer->Upload(commandList);
         m_EnvironmentRenderer->Upload(commandList);
+        m_VolumetricFogRenderer->Upload(commandList);
+        m_VolumetricFogRenderer->RegisterBindlessViews();
         const auto& gbuffer = m_GeometryPass->GetFramebuffer();
         m_AmbientOcclusionRenderer->RegisterBindlessViews(gbuffer->GetDepthImage(), gbuffer->GetImage(1));
         m_ShadowRenderer->RegisterBindlessViews(gbuffer->GetDepthImage());

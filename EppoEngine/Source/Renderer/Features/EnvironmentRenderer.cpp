@@ -26,6 +26,10 @@ namespace Eppo
 
         constexpr uint32_t s_SkySourceEquirectangular = 0;
         constexpr uint32_t s_SkySourceGradient = 1;
+        constexpr uint32_t s_SkySourcePhysical = 2;
+
+        // The physical sky is rebaked when the camera's altitude changes by this much (meters).
+        constexpr float s_AltitudeQuantum = 50.0f;
 
         // Per-face inverse view-projection for the layered cube bakes (ibl_cube.hlsli).
         auto GenerateFaceInverseViewProjection(const uint32_t face) -> glm::mat4
@@ -146,16 +150,52 @@ namespace Eppo
             }
         );
 
+        m_Atmosphere = CreateScopedPtr<AtmosphereRenderer>();
+
         m_EnvironmentUB = CreateRef<UniformBuffer>(sizeof(EnvironmentData), "UniformBuffer Environment");
         m_CubeFacesUB = CreateRef<UniformBuffer>(sizeof(glm::mat4) * 6, "UniformBuffer Cube Faces");
     }
 
-    auto EnvironmentRenderer::Prepare(const EnvironmentSettings& settings) -> void
+    auto EnvironmentRenderer::Prepare(const EnvironmentSettings& settings, const LightData& lights, const glm::vec3& cameraPosition) -> void
     {
         EP_PROFILE_FN("EnvironmentRenderer::Prepare");
 
         m_EnvironmentData.Intensity = settings.Intensity;
         m_EnvironmentData.PrefilterMaxMip = static_cast<float>(s_PrefilterMipLevels - 1);
+        m_PhysicalSky = settings.PhysicalSky;
+        m_EnvironmentData.PhysicalSky = m_PhysicalSky ? 1u : 0u;
+
+        if (m_PhysicalSky)
+        {
+            // The sky is lit by the scene's directional light; without one it is the night side of the planet.
+            AtmosphereSun sun{};
+            if (lights.HasDirectionalLight)
+            {
+                const glm::vec3 illuminance(lights.Directional.Illuminance);
+                sun.Illuminance = glm::max(illuminance.r, glm::max(illuminance.g, illuminance.b));
+                sun.Color = sun.Illuminance > 0.0f ? illuminance / sun.Illuminance : glm::vec3(0.0f);
+                sun.Direction = -glm::normalize(glm::vec3(lights.Directional.Direction));
+                sun.TanAngularRadius = lights.Directional.Direction.w;
+            }
+            m_Atmosphere->Prepare(settings.Atmosphere, sun, cameraPosition.y);
+
+            // The cube holds luminance per lux of sunlight, so the sun's intensity can change without a rebake.
+            m_EnvironmentData.Intensity = sun.Illuminance;
+
+            const SkySource sky{
+                .Physical = true,
+                .Atmosphere = settings.Atmosphere,
+                .SunDirection = sun.Direction,
+                .SunColor = sun.Color,
+                .CameraAltitude = glm::round(glm::max(cameraPosition.y, 0.0f) / s_AltitudeQuantum) * s_AltitudeQuantum,
+            };
+            if (m_BakedSky != sky && m_PendingSky != sky)
+            {
+                m_PendingSky = sky;
+                m_PendingSkybox = nullptr;
+            }
+            return;
+        }
 
         const SkySource sky{
             .SkyboxHandle = settings.SkyboxHandle,
@@ -216,6 +256,9 @@ namespace Eppo
                 static_cast<void>(m_PendingSkybox->GetBindlessIndex());
         }
 
+        // Bound by the sky passes in every mode, so always valid.
+        m_Atmosphere->Upload(commandList);
+
         const auto& renderer = DeviceManager::Get()->GetRenderer();
         m_EnvironmentData.EnvironmentCubeIndex = m_EnvironmentCube->GetBindlessIndex();
         m_EnvironmentData.IrradianceCubeIndex = m_IrradianceCube->GetBindlessIndex();
@@ -242,6 +285,9 @@ namespace Eppo
             m_DfgLutBaked = true;
         }
 
+        if (m_PhysicalSky)
+            m_Atmosphere->Render(context);
+
         if (m_PendingSky)
         {
             BakeSky(context);
@@ -255,6 +301,7 @@ namespace Eppo
     {
         m_SkyPass->SetInput(0, 1, context.FrameUB);
         m_SkyPass->SetInput(0, 2, m_EnvironmentUB);
+        m_SkyPass->SetInput(0, 3, m_Atmosphere->GetAtmosphereBuffer());
         m_SkyPass->SetInput(0, 0, depth);
         m_SkyPass->SetInput(0, 1, context.ExposureSB);
         m_SkyPass->Bake();
@@ -292,7 +339,8 @@ namespace Eppo
                 glm::vec4 HorizonColor;
                 glm::vec4 GroundColor;
             } pushConstants{
-                .Source = m_PendingSkybox ? s_SkySourceEquirectangular : s_SkySourceGradient,
+                .Source =
+                    m_PendingSky->Physical ? s_SkySourcePhysical : (m_PendingSkybox ? s_SkySourceEquirectangular : s_SkySourceGradient),
                 .EquirectIndex = m_PendingSkybox ? m_PendingSkybox->GetBindlessIndex() : 0,
                 .SamplerIndex = context.LinearWrapClampSampler->GetBindlessIndex(),
                 .ZenithColor = glm::vec4(m_PendingSky->ZenithColor, 0.0f),
@@ -301,6 +349,7 @@ namespace Eppo
             };
 
             m_SkyToCubePass->SetInput(0, 1, m_CubeFacesUB);
+            m_SkyToCubePass->SetInput(0, 2, m_Atmosphere->GetAtmosphereBuffer());
             m_SkyToCubePass->Bake();
             RenderUtils::DrawFullscreen(commandBuffer, m_SkyToCubePass, &pushConstants, sizeof(pushConstants), 6);
         }

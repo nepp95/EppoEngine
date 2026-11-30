@@ -247,4 +247,45 @@ float PointShadow(
     return visible / float(POINT_SHADOW_SAMPLES);
 }
 
+// Single filtered taps for volumetric lighting, where the many samples along each ray average out the edges.
+float DirectionalShadowSingleTap(const ShadowData shadow, const float viewDepth, const float3 worldPosition)
+{
+    if (viewDepth <= 0.0 || viewDepth > shadow.ShadowDistance)
+        return 1.0;
+
+    uint cascade = 0;
+    while (cascade + 1 < SHADOW_CASCADE_COUNT && viewDepth > shadow.Cascades[cascade].SplitDistance)
+        cascade++;
+
+    const float4 lightClip = mul(shadow.Cascades[cascade].LightViewProjection, float4(worldPosition, 1.0));
+    const float3 lightNdc = lightClip.xyz / lightClip.w;
+    const float2 uv = NdcToUv(lightNdc.xy);
+    if (lightClip.w <= 0.0 || any(uv < 0.0) || any(uv > 1.0) || lightNdc.z < 0.0 || lightNdc.z > 1.0)
+        return 1.0;
+
+    Texture2DArray<float> shadowMap = ResourceDescriptorHeap[shadow.ShadowMapIndex];
+    SamplerComparisonState comparisonSampler = SamplerDescriptorHeap[shadow.ComparisonSamplerIndex];
+    const float receiverDepth = lightNdc.z - shadow.DepthBiasTexels * shadow.DirectionalInvMapSize;
+    return shadowMap.SampleCmpLevelZero(comparisonSampler, float3(uv, cascade), receiverDepth);
+}
+
+float PointShadowSingleTap(const ShadowData shadow, const PointLight light, const uint index, const float3 worldPosition)
+{
+    if (index >= shadow.PointShadowLightCount)
+        return 1.0;
+
+    const float3 lightToPoint = worldPosition - light.Position.xyz;
+    const float range = light.Position.w;
+    const float distanceToPoint = length(lightToPoint);
+    if (distanceToPoint >= range)
+        return 1.0;
+
+    const float texelWorldSize = 2.0 * distanceToPoint * shadow.PointInvMapSize;
+    const float compareDepth = (distanceToPoint - shadow.DepthBiasTexels * texelWorldSize) / range;
+
+    TextureCubeArray<float> shadowMap = ResourceDescriptorHeap[shadow.PointShadowMapIndex];
+    SamplerComparisonState comparisonSampler = SamplerDescriptorHeap[shadow.ComparisonSamplerIndex];
+    return shadowMap.SampleCmpLevelZero(comparisonSampler, float4(lightToPoint, index), compareDepth);
+}
+
 #endif

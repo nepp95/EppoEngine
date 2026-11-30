@@ -15,7 +15,7 @@ struct EnvironmentData
     uint PrefilterCubeIndex;
     uint DfgLutIndex;
     uint SamplerIndex; // linear clamp
-    uint Padding;
+    uint PhysicalSky; // the environment is the simulated atmosphere (atmosphere.hlsli); Intensity is the sun's lux
 };
 
 Texture2D GetDfgLut(const EnvironmentData environment)

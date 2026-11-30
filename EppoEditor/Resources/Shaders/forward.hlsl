@@ -5,6 +5,7 @@
 #include "Includes/material.hlsli"
 #include "Includes/platform.hlsli"
 #include "Includes/scene.hlsli"
+#include "Includes/volumetricFog.hlsli"
 
 // Forward shading for surfaces the G-buffer cannot hold: alpha blended materials (alpha is coverage, per glTF) and
 // transmissive materials (KHR_materials_transmission, thin-walled). Drawn per instance, back to front, after the
@@ -22,12 +23,14 @@ ConstantBuffer<FrameData> uFrame : register(b1, space0);
 ConstantBuffer<LightData> uLights : register(b2, space0);
 ConstantBuffer<ShadowData> uShadow : register(b3, space0);
 ConstantBuffer<EnvironmentData> uEnvironment : register(b4, space0);
+ConstantBuffer<FogData> uFog : register(b5, space0);
 
 StructuredBuffer<float4x4> uInstanceTransforms : register(t0, space0);
 StructuredBuffer<DrawData> uDrawData : register(t1, space0);
 StructuredBuffer<MaterialData> uMaterialData : register(t2, space0);
 StructuredBuffer<ExposureData> uExposure : register(t3, space0);
 Texture2D uTransmissionSource : register(t4, space0); // opaque scene color with a mip chain
+Texture3D uFogVolume : register(t5, space0);
 SamplerState uLinearSampler : register(s0, space0);
 
 struct Varyings
@@ -129,5 +132,12 @@ float4 PSMain(const Varyings input, const bool isFrontFace : SV_IsFrontFace) : S
     }
 
     color += inputs.Emissive;
+
+    // Fog between the camera and this surface (the opaque scene behind was fogged up to its own depth).
+    const float4 fog = SampleFogVolume(
+        uFog, uFogVolume, uLinearSampler, input.Position.xy * uFrame.ViewportSize.zw, length(surface.Position - uFrame.CameraPosition.xyz)
+    );
+    color = color * fog.a + fog.rgb;
+
     return float4(min(color, HALF_MAX) * alpha, alpha);
 }

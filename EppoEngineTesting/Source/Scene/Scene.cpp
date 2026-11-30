@@ -178,6 +178,56 @@ TEST(Scene, SceneSerializer_ReflectionAndAntiAliasingSettings_RoundTrip)
     EXPECT_TRUE(defaults->GetReflectionSettings().Enabled);
 }
 
+TEST(Scene, SceneSerializer_PhysicalSkyAndFogSettings_RoundTrip)
+{
+    const Ref<Scene> authoring = CreateRef<Scene>();
+    auto& environment = authoring->GetEnvironmentSettings();
+    environment.PhysicalSky = true;
+    environment.Atmosphere.RayleighScale = 1.5f;
+    environment.Atmosphere.MieScale = 4.0f;
+    environment.Atmosphere.MieAnisotropy = 0.7f;
+    environment.Atmosphere.OzoneScale = 0.5f;
+    environment.Atmosphere.GroundAlbedo = glm::vec3(0.1f, 0.2f, 0.3f);
+
+    auto& fog = authoring->GetVolumetricFogSettings();
+    fog.Enabled = true;
+    fog.Density = 0.05f;
+    fog.HeightFalloff = 0.3f;
+    fog.BaseHeight = -2.0f;
+    fog.Albedo = glm::vec3(0.9f, 0.8f, 0.7f);
+    fog.Anisotropy = 0.4f;
+    fog.MaxDistance = 64.0f;
+
+    const Testing::TempDir dir;
+    const auto path = dir.File("sky-settings.epscene");
+    EP_REQUIRE(SceneSerializer(authoring).Serialize(path));
+
+    const Ref<Scene> loaded = CreateRef<Scene>();
+    EP_REQUIRE(SceneSerializer(loaded).Deserialize(path));
+
+    const auto& loadedEnvironment = loaded->GetEnvironmentSettings();
+    EXPECT_TRUE(loadedEnvironment.PhysicalSky);
+    EXPECT_TRUE(loadedEnvironment.Atmosphere == environment.Atmosphere);
+
+    const auto& loadedFog = loaded->GetVolumetricFogSettings();
+    EXPECT_TRUE(loadedFog.Enabled);
+    EXPECT_NEAR(0.05f, loadedFog.Density, 1e-6f);
+    EXPECT_NEAR(0.3f, loadedFog.HeightFalloff, 1e-6f);
+    EXPECT_NEAR(-2.0f, loadedFog.BaseHeight, 1e-6f);
+    EXPECT_NEAR(0.8f, loadedFog.Albedo.g, 1e-6f);
+    EXPECT_NEAR(0.4f, loadedFog.Anisotropy, 1e-6f);
+    EXPECT_NEAR(64.0f, loadedFog.MaxDistance, 1e-5f);
+
+    const Ref<Scene> copy = Scene::Copy(authoring);
+    EXPECT_TRUE(copy->GetEnvironmentSettings().PhysicalSky);
+    EXPECT_NEAR(0.05f, copy->GetVolumetricFogSettings().Density, 1e-6f);
+
+    // Older scenes keep their authored sky and have no fog.
+    const Ref<Scene> defaults = CreateRef<Scene>();
+    EXPECT_FALSE(defaults->GetEnvironmentSettings().PhysicalSky);
+    EXPECT_FALSE(defaults->GetVolumetricFogSettings().Enabled);
+}
+
 TEST(Scene, SceneSerializer_LegacySsaoSettings_CarryRadiusAndIntensity)
 {
     const std::string scene = R"({

@@ -14,6 +14,7 @@
 #include "Renderer/Features/SceneRenderData.h"
 #include "Renderer/Features/ShadowRenderer.h"
 #include "Renderer/Features/TemporalAntiAliasingRenderer.h"
+#include "Renderer/Features/VolumetricFogRenderer.h"
 #include "Renderer/Mesh.h"
 #include "Renderer/RenderCommandBuffer.h"
 #include "Renderer/RenderPass.h"
@@ -107,6 +108,7 @@ namespace Eppo
         ScopedPtr<AmbientOcclusionRenderer> m_AmbientOcclusionRenderer;
         ScopedPtr<EnvironmentRenderer> m_EnvironmentRenderer;
         ScopedPtr<ReflectionRenderer> m_ReflectionRenderer;
+        ScopedPtr<VolumetricFogRenderer> m_VolumetricFogRenderer;
         ScopedPtr<ForwardRenderer> m_ForwardRenderer;
         ScopedPtr<TemporalAntiAliasingRenderer> m_TemporalAntiAliasingRenderer;
         ScopedPtr<PostProcessRenderer> m_PostProcessRenderer;

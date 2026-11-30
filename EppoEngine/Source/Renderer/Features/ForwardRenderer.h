@@ -18,7 +18,8 @@ namespace Eppo
         auto RegisterBindlessViews() const -> void;
         auto Render(
             const SceneRenderContext& context, const DrawList& drawList, const Ref<Image>& sceneColor, const Ref<Image>& depth,
-            const Ref<UniformBuffer>& shadowUB, const Ref<UniformBuffer>& environmentUB
+            const Ref<UniformBuffer>& shadowUB, const Ref<UniformBuffer>& environmentUB, const Ref<UniformBuffer>& fogUB,
+            const Ref<Image>& fogVolume
         ) -> void;
 
         [[nodiscard]] auto GetPasses() const -> std::vector<Ref<RenderPass>> { return { m_TransmissionSource->GetPass(), m_ForwardPass }; }

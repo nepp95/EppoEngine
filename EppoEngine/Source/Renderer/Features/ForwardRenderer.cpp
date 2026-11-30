@@ -77,7 +77,8 @@ namespace Eppo
 
     auto ForwardRenderer::Render(
         const SceneRenderContext& context, const DrawList& drawList, const Ref<Image>& sceneColor, const Ref<Image>& depth,
-        const Ref<UniformBuffer>& shadowUB, const Ref<UniformBuffer>& environmentUB
+        const Ref<UniformBuffer>& shadowUB, const Ref<UniformBuffer>& environmentUB, const Ref<UniformBuffer>& fogUB,
+        const Ref<Image>& fogVolume
     ) -> void
     {
         EP_PROFILE_FN("ForwardRenderer::Render");
@@ -95,11 +96,13 @@ namespace Eppo
         m_ForwardPass->SetInput(0, 2, context.LightsUB);
         m_ForwardPass->SetInput(0, 3, shadowUB);
         m_ForwardPass->SetInput(0, 4, environmentUB);
+        m_ForwardPass->SetInput(0, 5, fogUB);
         m_ForwardPass->SetInput(0, 0, drawList.GetInstanceTransformsBuffer());
         m_ForwardPass->SetInput(0, 1, drawList.GetDrawDataBuffer());
         m_ForwardPass->SetInput(0, 2, drawList.GetMaterialDataBuffer());
         m_ForwardPass->SetInput(0, 3, context.ExposureSB);
         m_ForwardPass->SetInput(0, 4, m_TransmissionSource->GetImage());
+        m_ForwardPass->SetInput(0, 5, fogVolume);
         m_ForwardPass->SetInput(0, 0, context.LinearClampSampler);
         m_ForwardPass->Bake();
 

@@ -21,51 +21,71 @@ namespace Eppo
         EnvironmentSettings& environment = scene->GetEnvironmentSettings();
         ImGui::SeparatorText("Environment");
         ImGui::PushID("Environment");
-        if (environment.SkyboxHandle)
+        ImGui::Checkbox("Physical sky", &environment.PhysicalSky);
+        ImGui::SetItemTooltip(
+            "Simulate the sky from the directional light. Its intensity is then the sunlight outside the atmosphere "
+            "(about 120,000 lux)."
+        );
+        if (environment.PhysicalSky)
         {
-            if (assetManager && assetManager->HasAssetData(environment.SkyboxHandle))
-            {
-                const auto& metadata = assetManager->GetMetadata(environment.SkyboxHandle);
-                ImGui::TextDisabled("%s", metadata.Filepath.filename().string().c_str());
-            }
-            else
-            {
-                ImGui::TextDisabled("<Missing texture>");
-            }
-
-            ImGui::SameLine();
-            if (ImGui::Button("X"))
-                environment.SkyboxHandle = 0;
+            auto& atmosphere = environment.Atmosphere;
+            ImGui::DragFloat("Air (Rayleigh)", &atmosphere.RayleighScale, 0.01f, 0.0f, 10.0f, "%.2f");
+            ImGui::DragFloat("Haze (Mie)", &atmosphere.MieScale, 0.01f, 0.0f, 50.0f, "%.2f");
+            ImGui::SliderFloat("Haze anisotropy", &atmosphere.MieAnisotropy, 0.0f, 0.95f, "%.2f");
+            ImGui::DragFloat("Ozone", &atmosphere.OzoneScale, 0.01f, 0.0f, 10.0f, "%.2f");
+            ImGui::ColorEdit3("Ground albedo", glm::value_ptr(atmosphere.GroundAlbedo));
         }
         else
         {
-            ImGui::Button("Skybox", ImVec2(100.0f, 0.0f));
-            if (ImGui::BeginDragDropTarget())
+            if (environment.SkyboxHandle)
             {
-                // Assets dragged from the content browser carry their handle.
-                if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_HANDLE"))
+                if (assetManager && assetManager->HasAssetData(environment.SkyboxHandle))
                 {
-                    const AssetHandle handle = *static_cast<const uint64_t*>(payload->Data);
-                    if (assetManager && assetManager->HasAssetData(handle) && assetManager->GetMetadata(handle).Type == AssetType::Texture)
-                        environment.SkyboxHandle = handle;
-                    else
-                        Log::Warn("Dropped asset is not a texture; ignoring.");
+                    const auto& metadata = assetManager->GetMetadata(environment.SkyboxHandle);
+                    ImGui::TextDisabled("%s", metadata.Filepath.filename().string().c_str());
                 }
-                ImGui::EndDragDropTarget();
+                else
+                {
+                    ImGui::TextDisabled("<Missing texture>");
+                }
+
+                ImGui::SameLine();
+                if (ImGui::Button("X"))
+                    environment.SkyboxHandle = 0;
             }
-        }
+            else
+            {
+                ImGui::Button("Skybox", ImVec2(100.0f, 0.0f));
+                if (ImGui::BeginDragDropTarget())
+                {
+                    // Assets dragged from the content browser carry their handle.
+                    if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_HANDLE"))
+                    {
+                        const AssetHandle handle = *static_cast<const uint64_t*>(payload->Data);
+                        if (assetManager && assetManager->HasAssetData(handle) &&
+                            assetManager->GetMetadata(handle).Type == AssetType::Texture)
+                            environment.SkyboxHandle = handle;
+                        else
+                            Log::Warn("Dropped asset is not a texture; ignoring.");
+                    }
+                    ImGui::EndDragDropTarget();
+                }
+            }
 
-        ImGui::DragFloat("Intensity (cd/m2)", &environment.Intensity, 50.0f, 0.0f, 200000.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
-        ImGui::SetItemTooltip("Luminance of a sky color or skybox value of 1.0. A clear daytime sky is roughly 5,000 - 20,000 cd/m2.");
-        if (environment.SkyboxHandle)
-        {
-            ImGui::Checkbox("Clamp sun", &environment.ClampSkyboxSun);
-            ImGui::SetItemTooltip("Keep the skybox's sun out of image based lighting so a directional light can provide it with shadows.");
-        }
+            ImGui::DragFloat("Intensity (cd/m2)", &environment.Intensity, 50.0f, 0.0f, 200000.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
+            ImGui::SetItemTooltip("Luminance of a sky color or skybox value of 1.0. A clear daytime sky is roughly 5,000 - 20,000 cd/m2.");
+            if (environment.SkyboxHandle)
+            {
+                ImGui::Checkbox("Clamp sun", &environment.ClampSkyboxSun);
+                ImGui::SetItemTooltip(
+                    "Keep the skybox's sun out of image based lighting so a directional light can provide it with shadows."
+                );
+            }
 
-        ImGui::ColorEdit3("Zenith", glm::value_ptr(environment.ZenithColor));
-        ImGui::ColorEdit3("Horizon", glm::value_ptr(environment.HorizonColor));
-        ImGui::ColorEdit3("Ground", glm::value_ptr(environment.GroundColor));
+            ImGui::ColorEdit3("Zenith", glm::value_ptr(environment.ZenithColor));
+            ImGui::ColorEdit3("Horizon", glm::value_ptr(environment.HorizonColor));
+            ImGui::ColorEdit3("Ground", glm::value_ptr(environment.GroundColor));
+        }
         ImGui::PopID();
 
         auto& exposure = scene->GetExposureSettings();
@@ -125,6 +145,21 @@ namespace Eppo
         ImGui::Checkbox("Contact shadows", &shadows.ContactShadows);
         ImGui::BeginDisabled(!shadows.ContactShadows);
         ImGui::DragFloat("Contact length (m)", &shadows.ContactShadowLength, 0.01f, 0.01f, 2.0f, "%.2f");
+        ImGui::EndDisabled();
+        ImGui::PopID();
+
+        auto& fog = scene->GetVolumetricFogSettings();
+        ImGui::SeparatorText("Volumetric Fog");
+        ImGui::PushID("VolumetricFog");
+        ImGui::Checkbox("Enabled", &fog.Enabled);
+        ImGui::BeginDisabled(!fog.Enabled);
+        ImGui::DragFloat("Density (1/m)", &fog.Density, 0.0005f, 0.0f, 1.0f, "%.4f", ImGuiSliderFlags_Logarithmic);
+        ImGui::SetItemTooltip("Extinction at the base height. Visibility is roughly 3 / density meters.");
+        ImGui::DragFloat("Height falloff (1/m)", &fog.HeightFalloff, 0.005f, 0.0f, 5.0f, "%.3f");
+        ImGui::DragFloat("Base height (m)", &fog.BaseHeight, 0.1f);
+        ImGui::ColorEdit3("Albedo", glm::value_ptr(fog.Albedo));
+        ImGui::SliderFloat("Anisotropy", &fog.Anisotropy, -0.9f, 0.9f, "%.2f");
+        ImGui::DragFloat("Max distance (m)", &fog.MaxDistance, 1.0f, 1.0f, 1000.0f, "%.0f");
         ImGui::EndDisabled();
         ImGui::PopID();
 
