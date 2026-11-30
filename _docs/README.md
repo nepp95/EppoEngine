@@ -17,6 +17,10 @@ skill too.
 - [Adding a collider shape](adding-a-collider-shape.md)
 - [Rendering pipeline](rendering-pipeline.md)
 
+Tools:
+
+- [Screenshot tool](screenshot-tool.md): render a scene to a PNG from the command line
+
 ## Note on the two serialization paths
 
 This branch serializes scenes **twice**: the editor's JSON `.epscene` and the

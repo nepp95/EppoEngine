@@ -77,6 +77,7 @@ float4 PSMain(const FullscreenVaryings input) : SV_Target
     }
 
     const uint pointLightCount = min(uLights.PointLightCount, MAX_POINT_LIGHTS);
+
     for (uint i = 0; i < pointLightCount; i++)
     {
         const PointLight light = uLights.PointLights[i];

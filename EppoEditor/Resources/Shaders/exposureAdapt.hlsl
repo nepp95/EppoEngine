@@ -94,7 +94,6 @@ void CSMain(const uint groupIndex : SV_GroupIndex)
 
         const float target = clamp(EV100FromLuminance(averageLuminance) - uPC.Compensation, uPC.MinEV100, uPC.MaxEV100);
         const bool hasHistory = uPC.Reset == 0u && previous.Exposure > 0.0 && !isnan(previous.EV100) && !isinf(previous.EV100);
-
         if (hasHistory)
         {
             const float speed = target > previous.EV100 ? uPC.AdaptationSpeedUp : uPC.AdaptationSpeedDown;
