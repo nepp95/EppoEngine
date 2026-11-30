@@ -74,6 +74,7 @@ namespace Eppo
     {
         glm::vec3 Color = glm::vec3(1.0f);
         float Intensity = 100000.0f; // illuminance in lux; direct sunlight is roughly 100,000 lx
+        float AngularDiameter = 0.53f; // degrees; the sun's disk, which sets how fast shadows soften with distance
 
         DirectionalLightComponent() = default;
         DirectionalLightComponent(const DirectionalLightComponent&) = default;

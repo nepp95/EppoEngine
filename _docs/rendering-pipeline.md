@@ -14,7 +14,8 @@ All of a frame is recorded in one render command (`SceneRenderer::RecordFrame`):
 | Environment bake (only when the sky changed) | `EnvironmentRenderer` | `iblSkyToCube`, `iblEnvironmentMip`, `iblIrradiance`, `iblPrefilter`, `iblDfgLut` (once) | environment / irradiance / prefilter cubes, DFG LUT |
 | Shadow maps | `ShadowRenderer` | `shadowDepth` | 4 directional cascades, point light cube array |
 | G-buffer | `SceneRenderer` | `geometry` | GB0-GB3 + depth (layout in `Includes/gbuffer.hlsli`) |
-| Ambient occlusion | `AmbientOcclusionRenderer` | `ssao`, `ssaoBlur` | occlusion term |
+| Contact shadows | `ShadowRenderer` | `contactShadows` (compute) | directional light visibility |
+| Ambient occlusion | `AmbientOcclusionRenderer` | `gtaoDepth`, `gtaoMain`, `gtaoDenoise` (compute) | GTAO visibility term |
 | Deferred lighting | `SceneRenderer` | `lighting` | pre-exposed HDR scene color |
 | Sky | `EnvironmentRenderer` | `skybox` | background pixels of the scene color |
 | Exposure | `PostProcessRenderer` | `exposureHistogram`, `exposureAdapt` (compute) | exposure buffer for the next frame |
@@ -44,6 +45,16 @@ compensation, Lambert diffuse, and a clearcoat lobe. Image based lighting (`Incl
 split-sum approximation with a DFG LUT, specular occlusion and multi-bounce AO. Supported glTF extensions:
 `KHR_materials_emissive_strength`, `KHR_materials_ior`, `KHR_materials_specular`, `KHR_materials_clearcoat`.
 
+## Shadows and occlusion
+
+- The sun uses cascaded shadow maps filtered with PCSS: a blocker search finds the average occluder depth and the
+  penumbra grows with the occluder-receiver distance times the light's `AngularDiameter`, so contact points stay
+  sharp and distant casters soften. Filter taps use hardware comparison samplers on a per-pixel rotated Vogel disk.
+- Contact shadows march a short screen-space ray towards the sun to catch occlusion below shadow map resolution.
+- GTAO (horizon-based, XeGTAO-style) replaces SSAO. It occludes indirect light only, with multi-bounce and specular
+  occlusion derived from it; baked material AO additionally micro-shadows direct light.
+- Several of these use per-pixel noise varied by frame index, which temporal anti-aliasing resolves.
+
 ## Shader conventions
 
 - Shared struct layouts live in `Resources/Shaders/Includes/*.hlsli` and are mirrored in C++ (most in
@@ -57,6 +68,9 @@ split-sum approximation with a DFG LUT, specular occlusion and multi-bounce AO. 
 - A source with `CSMain` is a compute shader; dispatch it through a `ComputePass`.
 - Resolve bindless views (`GetBindlessIndex`) before a frame's passes bind the heap, i.e. in a feature's upload
   step: registering a view can grow the heap and invalidate descriptor sets already bound in the command list.
+- nvrhi only tracks resource states for resources in binding sets. A pass that reads or writes a texture through
+  `ResourceDescriptorHeap` must transition it itself (`setTextureState`), including between dispatches that write
+  and then read it.
 
 ## Adding a render feature
 

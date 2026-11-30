@@ -21,8 +21,10 @@ namespace Eppo
             "shadowDepth",
             "lighting",
             "skybox",
-            "ssao",
-            "ssaoBlur",
+            "gtaoDepth",
+            "gtaoMain",
+            "gtaoDenoise",
+            "contactShadows",
             "wireframe",
             // Image based lighting
             "iblDfgLut",

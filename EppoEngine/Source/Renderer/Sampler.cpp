@@ -19,6 +19,8 @@ namespace Eppo
         samplerDesc.magFilter = specification.MagFilter;
         samplerDesc.mipFilter = specification.MipFilter;
         samplerDesc.maxAnisotropy = specification.MaxAnisotropy;
+        samplerDesc.reductionType =
+            specification.Comparison ? nvrhi::SamplerReductionType::Comparison : nvrhi::SamplerReductionType::Standard;
         m_Sampler = device->createSampler(samplerDesc);
     }
 

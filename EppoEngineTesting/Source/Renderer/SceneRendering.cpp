@@ -636,6 +636,63 @@ TEST(Renderer, SceneRenderer_DirectionalShadowDarkensReceiverAndSurvivesResize)
     EXPECT_TRUE(Testing::AppHarness::Get()->IsRunning());
 }
 
+// A uniformly lit floor with a box standing on it: GTAO must darken the floor where it meets the box (the box blocks
+// half of the sky there) but leave open floor untouched, and switching it off must remove the darkening.
+TEST(Renderer, SceneRenderer_AmbientOcclusionDarkensContactCreaseOnly)
+{
+    Testing::TestContext ctx;
+    if (!ctx.IsAvailable())
+        return;
+
+    PrimitiveProjectFixture project;
+    const Ref<Scene> scene = ctx.GetScene();
+    UseCalibratedCamera(scene);
+    auto& environment = scene->GetEnvironmentSettings();
+    environment.ZenithColor = glm::vec3(1.0f);
+    environment.HorizonColor = glm::vec3(1.0f);
+    environment.GroundColor = glm::vec3(1.0f);
+    environment.Intensity = 0.5f * s_LightScale;
+    scene->GetBloomSettings().Intensity = 0.0f;
+    scene->GetAmbientOcclusionSettings().Radius = 1.0f;
+
+    Entity floor = scene->CreateEntity("Floor");
+    floor.AddComponent<MeshComponent>().MeshHandle = static_cast<uint64_t>(MeshPrimitiveType::Cube);
+    floor.GetComponent<TransformComponent>().Translation = { 0.0f, -0.05f, 0.0f };
+    floor.GetComponent<TransformComponent>().Scale = { 6.0f, 0.05f, 6.0f };
+
+    Entity box = scene->CreateEntity("Box");
+    box.AddComponent<MeshComponent>().MeshHandle = static_cast<uint64_t>(MeshPrimitiveType::Cube);
+    box.GetComponent<TransformComponent>().Translation = { 0.0f, 0.5f, 0.0f };
+    box.GetComponent<TransformComponent>().Scale = glm::vec3(0.5f);
+
+    constexpr uint32_t size = 256u;
+    const Ref<SceneRenderer> sceneRenderer = CreateRef<SceneRenderer>(scene, SceneRendererSpecification{ .Width = size, .Height = size });
+    EditorCamera camera(glm::vec3(0.0f, 3.0f, 5.0f), -30.0f, -90.0f);
+    camera.SetViewportSize(size, size);
+
+    const auto render = [&]() -> Rgba8Readback
+    {
+        ctx.AdvanceFrames(
+            3,
+            [&](float)
+            {
+                scene->OnRenderEditor(sceneRenderer, camera);
+            }
+        );
+        return ReadRgba8(sceneRenderer->GetFinalImage());
+    };
+
+    const Rgba8Readback occluded = render();
+    scene->GetAmbientOcclusionSettings().Enabled = false;
+    const Rgba8Readback unoccluded = render();
+
+    const glm::ivec2 crease = ProjectToPixel(camera, glm::vec3(0.0f, 0.001f, 0.56f), size, size);
+    const glm::ivec2 openFloor = ProjectToPixel(camera, glm::vec3(-2.5f, 0.001f, 1.5f), size, size);
+
+    EXPECT_GT(AverageLuminance(unoccluded, crease, 1), AverageLuminance(occluded, crease, 1) + 0.03f);
+    EXPECT_NEAR(AverageLuminance(unoccluded, openFloor), AverageLuminance(occluded, openFloor), 0.02f);
+}
+
 TEST(Renderer, SceneRenderer_AlphaMaskMatchesGeometryAndDirectionalShadow)
 {
     Testing::TestContext ctx;
@@ -650,7 +707,7 @@ TEST(Renderer, SceneRenderer_AlphaMaskMatchesGeometryAndDirectionalShadow)
     environment.HorizonColor = glm::vec3(0.0f);
     environment.GroundColor = glm::vec3(0.0f);
     environment.Intensity = 0.0f;
-    scene->GetSsaoSettings().Intensity = 0.0f;
+    scene->GetAmbientOcclusionSettings().Enabled = false;
     scene->GetBloomSettings().Intensity = 0.0f;
 
     const Ref<Mesh> casterMesh =
@@ -732,7 +789,7 @@ TEST(Renderer, SceneRenderer_DoubleSidedMaterialRendersFromBothSides)
     environment.HorizonColor = glm::vec3(0.0f);
     environment.GroundColor = glm::vec3(0.0f);
     environment.Intensity = 0.0f;
-    scene->GetSsaoSettings().Intensity = 0.0f;
+    scene->GetAmbientOcclusionSettings().Enabled = false;
     scene->GetBloomSettings().Intensity = 0.0f;
 
     Entity triangle = scene->CreateEntity("Double-sided triangle");
@@ -788,7 +845,7 @@ TEST(Renderer, SceneRenderer_DirectionalShadowIncludesOffFrustumCasterInOuterCas
     environment.HorizonColor = glm::vec3(0.0f);
     environment.GroundColor = glm::vec3(0.0f);
     environment.Intensity = 0.0f;
-    scene->GetSsaoSettings().Intensity = 0.0f;
+    scene->GetAmbientOcclusionSettings().Enabled = false;
     scene->GetBloomSettings().Intensity = 0.0f;
 
     Entity receiver = scene->CreateEntity("Outer-cascade receiver");

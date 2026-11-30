@@ -103,6 +103,72 @@ TEST(Scene, SceneSerializer_RenderSettings_RoundTripFields)
     EXPECT_TRUE(!loaded->GetEnvironmentSettings().ClampSkyboxSun);
 }
 
+TEST(Scene, SceneSerializer_OcclusionAndShadowSettings_RoundTrip)
+{
+    const Ref<Scene> authoring = CreateRef<Scene>();
+    auto& ambientOcclusion = authoring->GetAmbientOcclusionSettings();
+    ambientOcclusion.Enabled = false;
+    ambientOcclusion.Radius = 1.25f;
+    ambientOcclusion.Falloff = 0.4f;
+    ambientOcclusion.Power = 2.0f;
+    ambientOcclusion.Intensity = 0.7f;
+    ambientOcclusion.Quality = AmbientOcclusionQuality::Ultra;
+
+    auto& shadows = authoring->GetShadowSettings();
+    shadows.ContactShadows = false;
+    shadows.ContactShadowLength = 0.8f;
+
+    Entity sun = authoring->CreateEntity("Sun");
+    sun.AddComponent<DirectionalLightComponent>().AngularDiameter = 2.5f;
+
+    const Testing::TempDir dir;
+    const auto path = dir.File("occlusion-settings.epscene");
+    EP_REQUIRE(SceneSerializer(authoring).Serialize(path));
+
+    const Ref<Scene> loaded = CreateRef<Scene>();
+    EP_REQUIRE(SceneSerializer(loaded).Deserialize(path));
+
+    const auto& loadedOcclusion = loaded->GetAmbientOcclusionSettings();
+    EXPECT_FALSE(loadedOcclusion.Enabled);
+    EXPECT_NEAR(1.25f, loadedOcclusion.Radius, 1e-5f);
+    EXPECT_NEAR(0.4f, loadedOcclusion.Falloff, 1e-5f);
+    EXPECT_NEAR(2.0f, loadedOcclusion.Power, 1e-5f);
+    EXPECT_NEAR(0.7f, loadedOcclusion.Intensity, 1e-5f);
+    EXPECT_TRUE(loadedOcclusion.Quality == AmbientOcclusionQuality::Ultra);
+    EXPECT_FALSE(loaded->GetShadowSettings().ContactShadows);
+    EXPECT_NEAR(0.8f, loaded->GetShadowSettings().ContactShadowLength, 1e-5f);
+    EXPECT_NEAR(2.5f, loaded->FindEntityByName("Sun").GetComponent<DirectionalLightComponent>().AngularDiameter, 1e-5f);
+
+    const Ref<Scene> copy = Scene::Copy(authoring);
+    EXPECT_TRUE(copy->GetAmbientOcclusionSettings().Quality == AmbientOcclusionQuality::Ultra);
+    EXPECT_NEAR(0.8f, copy->GetShadowSettings().ContactShadowLength, 1e-5f);
+}
+
+TEST(Scene, SceneSerializer_LegacySsaoSettings_CarryRadiusAndIntensity)
+{
+    const std::string scene = R"({
+        "Scene": {
+            "Name": "Legacy SSAO", "Handle": 1, "Version": 2,
+            "Ssao": { "Radius": 0.9, "Bias": 0.025, "Power": 1.5, "Intensity": 0.5 },
+            "Entities": []
+        }
+    })";
+
+    const Testing::TempDir dir;
+    const auto path = dir.File("legacy-ssao.epscene");
+    {
+        std::ofstream stream(path);
+        stream << scene;
+    }
+
+    const Ref<Scene> loaded = CreateRef<Scene>();
+    EP_REQUIRE(SceneSerializer(loaded).Deserialize(path));
+    EXPECT_NEAR(0.9f, loaded->GetAmbientOcclusionSettings().Radius, 1e-5f);
+    EXPECT_NEAR(0.5f, loaded->GetAmbientOcclusionSettings().Intensity, 1e-5f);
+    // SSAO's power curve does not translate to GTAO, which keeps its own default.
+    EXPECT_NEAR(AmbientOcclusionSettings{}.Power, loaded->GetAmbientOcclusionSettings().Power, 1e-5f);
+}
+
 TEST(Scene, Scene_Copy_CarriesRenderSettings)
 {
     const Ref<Scene> scene = CreateRef<Scene>();

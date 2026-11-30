@@ -5,6 +5,7 @@
 #include "Renderer/Framebuffer.h"
 #include "Renderer/Image.h"
 #include "Renderer/Renderer.h"
+#include "Scene/Scene.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -19,6 +20,12 @@ namespace Eppo
 
         constexpr uint32_t s_PointShadowMapSize = 512;
         constexpr float s_PointShadowNearClip = 0.05f;
+
+        // Softest penumbra the PCSS filter produces, in shadow map texels; wider penumbrae are clamped.
+        constexpr float s_MaxPenumbraTexels = 16.0f;
+
+        constexpr uint32_t s_ContactShadowSteps = 16;
+        constexpr float s_ContactShadowThickness = 0.1f; // meters an occluder is assumed to extend behind its visible surface
 
         constexpr uint32_t s_ShadowTypeDirectional = 0;
         constexpr uint32_t s_ShadowTypePoint = 1;
@@ -80,7 +87,7 @@ namespace Eppo
         }
     }
 
-    ShadowRenderer::ShadowRenderer()
+    ShadowRenderer::ShadowRenderer(const uint32_t width, const uint32_t height)
     {
         EP_PROFILE_FN("ShadowRenderer::ShadowRenderer");
 
@@ -94,7 +101,8 @@ namespace Eppo
 
         m_ShadowUB = CreateRef<UniformBuffer>(sizeof(ShadowData), "UniformBuffer Shadow Data");
 
-        m_ShadowSampler = DeviceManager::Get()->GetRenderer()->GetSampler(
+        const auto& renderer = DeviceManager::Get()->GetRenderer();
+        m_PointSampler = renderer->GetSampler(
             SamplerSpecification{
                 .AddressModeU = nvrhi::SamplerAddressMode::Clamp,
                 .AddressModeV = nvrhi::SamplerAddressMode::Clamp,
@@ -104,9 +112,42 @@ namespace Eppo
                 .MipFilter = false,
             }
         );
+        // Bilinear comparison: each tap already filters a 2x2 footprint.
+        m_ComparisonSampler = renderer->GetSampler(
+            SamplerSpecification{
+                .AddressModeU = nvrhi::SamplerAddressMode::Clamp,
+                .AddressModeV = nvrhi::SamplerAddressMode::Clamp,
+                .AddressModeW = nvrhi::SamplerAddressMode::Clamp,
+                .MipFilter = false,
+                .Comparison = true,
+            }
+        );
+
+        m_ContactShadowPass = RenderUtils::CreateComputePass("Contact Shadows", "contactShadows");
+        Resize(width, height);
     }
 
-    auto ShadowRenderer::Prepare(const FrameData& frame, const LightData& lights, const DrawList& drawList) -> void
+    auto ShadowRenderer::Resize(const uint32_t width, const uint32_t height) -> void
+    {
+        m_ContactShadows = Image::Create(
+            ImageSpecification{
+                .ImageFormat = nvrhi::Format::R16_FLOAT,
+                .Width = width,
+                .Height = height,
+                .IsStorage = true,
+                .DebugName = "Image Contact Shadows",
+            }
+        );
+    }
+
+    auto ShadowRenderer::RegisterBindlessViews(const Ref<Image>& depth) const -> void
+    {
+        static_cast<void>(depth->GetBindlessIndex());
+        static_cast<void>(m_ContactShadows->GetBindlessStorageIndex());
+    }
+
+    auto ShadowRenderer::Prepare(const FrameData& frame, const LightData& lights, const DrawList& drawList, const ShadowSettings& settings)
+        -> void
     {
         EP_PROFILE_FN("ShadowRenderer::Prepare");
 
@@ -115,8 +156,13 @@ namespace Eppo
             .NormalBiasTexels = s_ShadowNormalBiasTexels,
             .DirectionalInvMapSize = 1.0f / static_cast<float>(s_ShadowMapSize),
             .PointInvMapSize = 1.0f / static_cast<float>(s_PointShadowMapSize),
+            .SunTanAngularRadius = lights.Directional.Direction.w,
+            .MaxPenumbraTexels = s_MaxPenumbraTexels,
             .PointShadowLightCount = lights.PointLightCount,
         };
+
+        m_ContactShadowsEnabled = settings.ContactShadows && lights.HasDirectionalLight;
+        m_ContactShadowLength = glm::max(settings.ContactShadowLength, 0.0f);
 
         if (lights.HasDirectionalLight && !drawList.IsEmpty())
         {
@@ -135,8 +181,8 @@ namespace Eppo
 
         m_ShadowData.ShadowMapIndex = m_DirectionalPass->GetFramebuffer()->GetDepthImage()->GetBindlessIndex(cascades);
         m_ShadowData.PointShadowMapIndex = m_PointPass->GetFramebuffer()->GetDepthImage()->GetBindlessIndex(pointFaces);
-        m_ShadowData.ShadowSamplerIndex = m_ShadowSampler->GetBindlessIndex();
-        m_ShadowData.PointShadowSamplerIndex = m_ShadowSampler->GetBindlessIndex();
+        m_ShadowData.PointSamplerIndex = m_PointSampler->GetBindlessIndex();
+        m_ShadowData.ComparisonSamplerIndex = m_ComparisonSampler->GetBindlessIndex();
 
         m_ShadowUB->SetData(commandList, &m_ShadowData, sizeof(ShadowData));
     }
@@ -168,6 +214,53 @@ namespace Eppo
 
         RenderUtils::TransitionToShaderResource(context.CommandBuffer, m_DirectionalPass->GetFramebuffer()->GetDepthImage());
         RenderUtils::TransitionToShaderResource(context.CommandBuffer, m_PointPass->GetFramebuffer()->GetDepthImage());
+    }
+
+    auto ShadowRenderer::RenderContactShadows(const SceneRenderContext& context, const Ref<Image>& depth) -> void
+    {
+        EP_PROFILE_FN("ShadowRenderer::RenderContactShadows");
+
+        const auto& commandBuffer = context.CommandBuffer;
+        const auto& commandList = commandBuffer->GetCommandList();
+        const ScopedGpuPass scope(commandBuffer, m_ContactShadowPass->GetName());
+
+        if (!m_ContactShadowsEnabled || m_ContactShadowLength <= 0.0f)
+        {
+            commandList->clearTextureFloat(m_ContactShadows->GetTexture(), nvrhi::AllSubresources, nvrhi::Color(1.0f));
+            commandList->setTextureState(m_ContactShadows->GetTexture(), nvrhi::AllSubresources, nvrhi::ResourceStates::ShaderResource);
+            return;
+        }
+
+        struct PushConstants
+        {
+            uint32_t DepthIndex;
+            uint32_t OutputIndex;
+            uint32_t StepCount;
+            uint32_t FrameIndex;
+            float Length;
+            float Thickness;
+            float Padding[2];
+        } pushConstants{
+            .DepthIndex = depth->GetBindlessIndex(),
+            .OutputIndex = m_ContactShadows->GetBindlessStorageIndex(),
+            .StepCount = s_ContactShadowSteps,
+            .FrameIndex = context.FrameIndex,
+            .Length = m_ContactShadowLength,
+            .Thickness = s_ContactShadowThickness,
+        };
+
+        m_ContactShadowPass->SetInput(0, 1, context.FrameUB);
+        m_ContactShadowPass->SetInput(0, 2, context.LightsUB);
+        m_ContactShadowPass->Bake();
+
+        // Both images are accessed bindlessly, so their states are set by hand.
+        commandList->setTextureState(depth->GetTexture(), nvrhi::AllSubresources, nvrhi::ResourceStates::ShaderResource);
+        commandList->setTextureState(m_ContactShadows->GetTexture(), nvrhi::AllSubresources, nvrhi::ResourceStates::UnorderedAccess);
+        m_ContactShadowPass->Dispatch(
+            commandBuffer, ComputePass::GetGroupCount(m_ContactShadows->GetWidth(), 8),
+            ComputePass::GetGroupCount(m_ContactShadows->GetHeight(), 8), 1, pushConstants
+        );
+        commandList->setTextureState(m_ContactShadows->GetTexture(), nvrhi::AllSubresources, nvrhi::ResourceStates::ShaderResource);
     }
 
     auto ShadowRenderer::RenderLayered(
@@ -327,6 +420,7 @@ namespace Eppo
             const float farPlane = radius - minimumCasterDistance + depthPadding * 2.0f;
             const glm::mat4 lightProjection = glm::ortho(-radius, radius, -radius, radius, 0.0f, farPlane);
             m_ShadowData.Cascades[cascade].LightViewProjection = lightProjection * lightView;
+            m_ShadowData.Cascades[cascade].DepthRange = farPlane;
             cascadeNear = cascadeFar;
         }
     }

@@ -104,13 +104,28 @@ namespace Eppo
         ImGui::DragFloat("Radius", &bloom.Radius, 0.01f, 0.0f, 4.0f);
         ImGui::PopID();
 
-        auto& ssao = scene->GetSsaoSettings();
-        ImGui::SeparatorText("SSAO");
-        ImGui::PushID("SSAO");
-        ImGui::DragFloat("Radius", &ssao.Radius, 0.01f, 0.0f);
-        ImGui::DragFloat("Bias", &ssao.Bias, 0.001f, 0.0f);
-        ImGui::DragFloat("Power", &ssao.Power, 0.01f, 0.01f);
-        ImGui::DragFloat("Intensity", &ssao.Intensity, 0.01f, 0.0f, 1.0f);
+        auto& ambientOcclusion = scene->GetAmbientOcclusionSettings();
+        ImGui::SeparatorText("Ambient Occlusion");
+        ImGui::PushID("AmbientOcclusion");
+        ImGui::Checkbox("Enabled", &ambientOcclusion.Enabled);
+        ImGui::BeginDisabled(!ambientOcclusion.Enabled);
+        int quality = static_cast<int>(ambientOcclusion.Quality);
+        if (ImGui::Combo("Quality", &quality, "Low\0Medium\0High\0Ultra\0"))
+            ambientOcclusion.Quality = static_cast<AmbientOcclusionQuality>(quality);
+        ImGui::DragFloat("Radius (m)", &ambientOcclusion.Radius, 0.01f, 0.05f, 10.0f, "%.2f");
+        ImGui::SliderFloat("Falloff", &ambientOcclusion.Falloff, 0.05f, 1.0f, "%.2f");
+        ImGui::DragFloat("Power", &ambientOcclusion.Power, 0.01f, 0.5f, 4.0f, "%.2f");
+        ImGui::SliderFloat("Intensity", &ambientOcclusion.Intensity, 0.0f, 1.0f, "%.2f");
+        ImGui::EndDisabled();
+        ImGui::PopID();
+
+        auto& shadows = scene->GetShadowSettings();
+        ImGui::SeparatorText("Shadows");
+        ImGui::PushID("Shadows");
+        ImGui::Checkbox("Contact shadows", &shadows.ContactShadows);
+        ImGui::BeginDisabled(!shadows.ContactShadows);
+        ImGui::DragFloat("Contact length (m)", &shadows.ContactShadowLength, 0.01f, 0.01f, 2.0f, "%.2f");
+        ImGui::EndDisabled();
         ImGui::PopID();
     }
 }

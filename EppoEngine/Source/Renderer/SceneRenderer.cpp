@@ -101,7 +101,7 @@ namespace Eppo
             }
         );
 
-        m_ShadowRenderer = CreateScopedPtr<ShadowRenderer>();
+        m_ShadowRenderer = CreateScopedPtr<ShadowRenderer>(m_Context.Width, m_Context.Height);
         m_AmbientOcclusionRenderer = CreateScopedPtr<AmbientOcclusionRenderer>(m_Context.Width, m_Context.Height);
         m_EnvironmentRenderer = CreateScopedPtr<EnvironmentRenderer>(m_LightingPass->GetFramebuffer());
         m_PostProcessRenderer = CreateScopedPtr<PostProcessRenderer>(m_Context.Width, m_Context.Height);
@@ -157,18 +157,18 @@ namespace Eppo
         };
 
         const std::vector<Row> rows{
-            { .Label = m_ShadowRenderer->GetDirectionalPass()->GetName(),  .Passes = { m_ShadowRenderer->GetDirectionalPass() }        },
-            { .Label = m_ShadowRenderer->GetPointPass()->GetName(),        .Passes = { m_ShadowRenderer->GetPointPass() }              },
-            { .Label = m_GeometryPass->GetName(),                          .Passes = { m_GeometryPass }                                },
-            { .Label = "SSAO Evaluation",                                  .Passes = { m_AmbientOcclusionRenderer->GetPasses().at(0) } },
-            { .Label = "SSAO Blur",                                        .Passes = { m_AmbientOcclusionRenderer->GetPasses().at(1) } },
-            { .Label = m_LightingPass->GetName(),                          .Passes = { m_LightingPass }                                },
-            { .Label = m_EnvironmentRenderer->GetSkyPass()->GetName(),     .Passes = { m_EnvironmentRenderer->GetSkyPass() }           },
-            { .Label = "Exposure",                                         .ComputePasses = m_PostProcessRenderer->GetExposurePasses() },
-            { .Label = "Bloom Downsample",                                 .Passes = { m_PostProcessRenderer->GetBloomPasses().at(0) } },
-            { .Label = "Bloom Upsample",                                   .Passes = { m_PostProcessRenderer->GetBloomPasses().at(1) } },
-            { .Label = m_PostProcessRenderer->GetTonemapPass()->GetName(), .Passes = { m_PostProcessRenderer->GetTonemapPass() }       },
-            { .Label = m_WireframePass->GetName(),                         .Passes = { m_WireframePass }                               },
+            { .Label = m_ShadowRenderer->GetDirectionalPass()->GetName(),  .Passes = { m_ShadowRenderer->GetDirectionalPass() }          },
+            { .Label = m_ShadowRenderer->GetPointPass()->GetName(),        .Passes = { m_ShadowRenderer->GetPointPass() }                },
+            { .Label = m_GeometryPass->GetName(),                          .Passes = { m_GeometryPass }                                  },
+            { .Label = "Contact Shadows",                                  .ComputePasses = { m_ShadowRenderer->GetContactShadowPass() } },
+            { .Label = "GTAO",                                             .ComputePasses = m_AmbientOcclusionRenderer->GetPasses()      },
+            { .Label = m_LightingPass->GetName(),                          .Passes = { m_LightingPass }                                  },
+            { .Label = m_EnvironmentRenderer->GetSkyPass()->GetName(),     .Passes = { m_EnvironmentRenderer->GetSkyPass() }             },
+            { .Label = "Exposure",                                         .ComputePasses = m_PostProcessRenderer->GetExposurePasses()   },
+            { .Label = "Bloom Downsample",                                 .Passes = { m_PostProcessRenderer->GetBloomPasses().at(0) }   },
+            { .Label = "Bloom Upsample",                                   .Passes = { m_PostProcessRenderer->GetBloomPasses().at(1) }   },
+            { .Label = m_PostProcessRenderer->GetTonemapPass()->GetName(), .Passes = { m_PostProcessRenderer->GetTonemapPass() }         },
+            { .Label = m_WireframePass->GetName(),                         .Passes = { m_WireframePass }                                 },
         };
 
         ImGui::Begin("Scene Renderer");
@@ -314,13 +314,17 @@ namespace Eppo
         m_DrawList.Submit(meshHandle, Project::GetActive()->GetAssetManager()->GetOrLoadAsset<Mesh>(meshHandle), transform);
     }
 
-    auto SceneRenderer::SubmitDirectionalLight(const glm::vec3& direction, const glm::vec3& color, const float illuminance) -> void
+    auto SceneRenderer::SubmitDirectionalLight(
+        const glm::vec3& direction, const glm::vec3& color, const float illuminance, const float angularDiameter
+    ) -> void
     {
         if (m_LightData.HasDirectionalLight)
             Log::Warn("Directional light was already set, overwriting");
 
+        // w carries tan(angular radius), which sets how fast shadow penumbrae widen with distance.
+        const float angularRadius = glm::radians(glm::clamp(angularDiameter, 0.0f, 20.0f)) * 0.5f;
         m_LightData.Directional = {
-            .Direction = glm::vec4(direction, 0.0f),
+            .Direction = glm::vec4(direction, glm::tan(angularRadius)),
             .Illuminance = glm::vec4(color * glm::max(illuminance, 0.0f), 0.0f),
         };
         m_LightData.HasDirectionalLight = 1;
@@ -352,6 +356,7 @@ namespace Eppo
         m_GeometryPass->Resize(width, height);
         m_LightingPass->Resize(width, height);
         m_AmbientOcclusionRenderer->Resize(width, height);
+        m_ShadowRenderer->Resize(width, height);
         m_PostProcessRenderer->Resize(width, height);
     }
 
@@ -375,12 +380,15 @@ namespace Eppo
         m_LightData.PointLightCount = glm::min(static_cast<uint32_t>(m_PointLights.size()), s_MaxPointLights);
         std::copy_n(m_PointLights.begin(), m_LightData.PointLightCount, m_LightData.PointLights.begin());
 
+        // Linearizes device depth for the screen-space passes: view depth = B / (depth + A) for a zero-to-one projection.
+        m_Context.DepthToViewZ = glm::vec2(m_FrameData.Projection[2][2], m_FrameData.Projection[3][2]);
+
         m_DrawList.Prepare();
-        m_ShadowRenderer->Prepare(m_FrameData, m_LightData, m_DrawList);
+        m_ShadowRenderer->Prepare(m_FrameData, m_LightData, m_DrawList, m_Scene ? m_Scene->GetShadowSettings() : ShadowSettings{});
 
         if (m_Scene)
         {
-            m_AmbientOcclusionRenderer->Prepare(m_Scene->GetSsaoSettings(), m_Context.Width, m_Context.Height);
+            m_AmbientOcclusionRenderer->Prepare(m_Scene->GetAmbientOcclusionSettings());
             m_EnvironmentRenderer->Prepare(m_Scene->GetEnvironmentSettings());
             m_PostProcessRenderer->Prepare(m_Scene->GetExposureSettings(), m_Scene->GetBloomSettings(), m_Scene->GetTonemapSettings());
         }
@@ -406,6 +414,7 @@ namespace Eppo
             pass->GetStatistics() = {};
         for (const auto& pass : m_AmbientOcclusionRenderer->GetPasses())
             pass->GetStatistics() = {};
+        m_ShadowRenderer->GetContactShadowPass()->GetStatistics() = {};
         for (const auto& pass : m_PostProcessRenderer->GetBloomPasses())
             pass->GetStatistics() = {};
         for (const auto& pass : m_PostProcessRenderer->GetExposurePasses())
@@ -418,6 +427,7 @@ namespace Eppo
         GeometryPass();
 
         const auto& gbuffer = m_GeometryPass->GetFramebuffer();
+        m_ShadowRenderer->RenderContactShadows(m_Context, gbuffer->GetDepthImage());
         m_AmbientOcclusionRenderer->Render(m_Context, gbuffer->GetDepthImage(), gbuffer->GetImage(1));
 
         LightingPass();
@@ -444,8 +454,10 @@ namespace Eppo
         m_Context.LightsUB->SetData(commandList, &m_LightData, sizeof(LightData));
         m_DrawList.Upload(commandList);
         m_ShadowRenderer->Upload(commandList);
-        m_AmbientOcclusionRenderer->Upload(commandList);
         m_EnvironmentRenderer->Upload(commandList);
+        const auto& gbuffer = m_GeometryPass->GetFramebuffer();
+        m_AmbientOcclusionRenderer->RegisterBindlessViews(gbuffer->GetDepthImage(), gbuffer->GetImage(1));
+        m_ShadowRenderer->RegisterBindlessViews(gbuffer->GetDepthImage());
         m_PostProcessRenderer->RegisterBindlessViews(m_LightingPass->GetFramebuffer()->GetFinalImage());
         m_WireframeInstanceSB->SetData(commandList, m_WireframeTransforms.data(), m_WireframeTransforms.size() * sizeof(glm::mat4));
     }
@@ -505,6 +517,7 @@ namespace Eppo
         m_LightingPass->SetInput(0, 4, gbuffer->GetDepthImage());
         m_LightingPass->SetInput(0, 5, m_AmbientOcclusionRenderer->GetOcclusion());
         m_LightingPass->SetInput(0, 6, m_Context.ExposureSB);
+        m_LightingPass->SetInput(0, 7, m_ShadowRenderer->GetContactShadows());
         m_LightingPass->Bake();
 
         const ScopedGpuPass scope(m_Context.CommandBuffer, m_LightingPass->GetName());
