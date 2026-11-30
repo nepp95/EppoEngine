@@ -87,6 +87,7 @@ float3 HierarchicalRaymarch(const Texture2D<float> hiZ, const float3 origin, con
 
     const int maxMip = int(uPC.HiZMipCount) - 1;
     uint i = 0;
+
     while (i < uPC.MaxIterations && mip >= 0)
     {
         if (any(position.xy < 0.0) || any(position.xy > 1.0) || position.z <= 0.0 || position.z >= 1.0)
@@ -172,7 +173,6 @@ void CSMain(const uint3 dispatchId : SV_DispatchThreadID)
     confidence *= edge.x * edge.y;
     confidence *= 1.0 - towardsCamera;
     confidence *= 1.0 - smoothstep(uPC.MaxRoughness * 0.7, uPC.MaxRoughness, perceptualRoughness);
-
     if (confidence <= 0.0)
     {
         output[pixel] = 0.0;
