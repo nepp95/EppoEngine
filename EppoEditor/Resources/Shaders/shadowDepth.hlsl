@@ -2,8 +2,9 @@
 #include "Includes/platform.hlsli"
 #include "Includes/scene.hlsli"
 
-// Layered shadow depth pass. Directional cascades and point light cube faces are rendered in one instanced draw:
-// the instance index selects both the object instance and the target layer.
+// Layered shadow depth pass. Directional cascades and point light cube faces are rendered in one instanced draw per
+// primitive. The CPU culls every object instance against every layer; each instance of the draw reads one surviving
+// (object instance, layer) pair from the caster list.
 
 static const uint SHADOW_TYPE_DIRECTIONAL = 0;
 static const uint SHADOW_TYPE_POINT = 1;
@@ -12,7 +13,7 @@ struct PushConstants
 {
     uint DrawIndex;
     uint ShadowType;
-    uint ProjectionCount; // layers per object instance
+    uint CasterOffset; // first entry of this draw in uCasterInstances
 };
 PUSH_CONSTANTS
 ConstantBuffer<PushConstants> uPC : register(b0, space0);
@@ -23,6 +24,7 @@ ConstantBuffer<LightData> uLights : register(b2, space0);
 StructuredBuffer<float4x4> uInstanceTransforms : register(t0, space0);
 StructuredBuffer<DrawData> uDrawData : register(t1, space0);
 StructuredBuffer<MaterialData> uMaterialData : register(t2, space0);
+StructuredBuffer<uint> uCasterInstances : register(t3, space0); // (object instance << 8) | layer
 
 struct Varyings
 {
@@ -39,8 +41,9 @@ struct Varyings
 Varyings VSMain(const MeshVertex input)
 {
     const DrawData draw = uDrawData[uPC.DrawIndex];
-    const uint layer = input.InstanceID % uPC.ProjectionCount;
-    const uint objectInstance = input.InstanceID / uPC.ProjectionCount;
+    const uint caster = uCasterInstances[uPC.CasterOffset + input.InstanceID];
+    const uint layer = caster & 0xFFu;
+    const uint objectInstance = caster >> 8u;
 
     const float4x4 worldTransform = mul(uInstanceTransforms[draw.InstanceOffset + objectInstance], draw.Transform);
     const float4 worldPosition = mul(worldTransform, float4(input.Position, 1.0));
