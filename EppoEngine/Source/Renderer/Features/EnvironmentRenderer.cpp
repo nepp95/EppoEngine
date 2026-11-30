@@ -169,6 +169,7 @@ namespace Eppo
         {
             // The sky is lit by the scene's directional light; without one it is the night side of the planet.
             AtmosphereSun sun{};
+
             if (lights.HasDirectionalLight)
             {
                 const glm::vec3 illuminance(lights.Directional.Illuminance);
@@ -177,6 +178,7 @@ namespace Eppo
                 sun.Direction = -glm::normalize(glm::vec3(lights.Directional.Direction));
                 sun.TanAngularRadius = lights.Directional.Direction.w;
             }
+
             m_Atmosphere->Prepare(settings.Atmosphere, sun, cameraPosition.y);
 
             // The cube holds luminance per lux of sunlight, so the sun's intensity can change without a rebake.
@@ -189,11 +191,13 @@ namespace Eppo
                 .SunColor = sun.Color,
                 .CameraAltitude = glm::round(glm::max(cameraPosition.y, 0.0f) / s_AltitudeQuantum) * s_AltitudeQuantum,
             };
+
             if (m_BakedSky != sky && m_PendingSky != sky)
             {
                 m_PendingSky = sky;
                 m_PendingSkybox = nullptr;
             }
+
             return;
         }
 

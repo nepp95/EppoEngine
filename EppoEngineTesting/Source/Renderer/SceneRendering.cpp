@@ -729,9 +729,11 @@ TEST(Renderer, Atmosphere_SunTransmittanceReddensTowardsHorizon)
     const float groundHeight = atmosphere.BottomRadius + 0.001f;
 
     const glm::vec3 zenith = AtmosphereRenderer::ComputeTransmittance(atmosphere, groundHeight, glm::vec3(0.0f, 1.0f, 0.0f));
+
     const glm::vec3 lowSun = AtmosphereRenderer::ComputeTransmittance(
         atmosphere, groundHeight, glm::normalize(glm::vec3(0.0f, glm::sin(glm::radians(3.0f)), glm::cos(glm::radians(3.0f))))
     );
+
     const glm::vec3 belowHorizon =
         AtmosphereRenderer::ComputeTransmittance(atmosphere, groundHeight, glm::normalize(glm::vec3(0.0f, -0.05f, 1.0f)));
 
@@ -768,11 +770,13 @@ namespace
             sun = scene->CreateEntity("Sun");
             sun.AddComponent<DirectionalLightComponent>().Intensity = 120000.0f;
         }
+
         sun.GetComponent<TransformComponent>().Rotation = { glm::radians(sunElevation - 90.0f), 0.0f, 0.0f };
 
         const Ref<SceneRenderer> sceneRenderer =
             CreateRef<SceneRenderer>(scene, SceneRendererSpecification{ .Width = size, .Height = size });
         camera.SetViewportSize(size, size);
+
         ctx.AdvanceFrames(
             3,
             [&](float)
@@ -780,6 +784,7 @@ namespace
                 scene->OnRenderEditor(sceneRenderer, camera);
             }
         );
+
         return ReadRgba8(sceneRenderer->GetFinalImage());
     }
 }
@@ -858,6 +863,7 @@ TEST(Renderer, SceneRenderer_VolumetricFogThickensWithDistance)
 
         const Ref<SceneRenderer> sceneRenderer =
             CreateRef<SceneRenderer>(scene, SceneRendererSpecification{ .Width = size, .Height = size });
+
         ctx.AdvanceFrames(
             4,
             [&](float)
@@ -865,6 +871,7 @@ TEST(Renderer, SceneRenderer_VolumetricFogThickensWithDistance)
                 scene->OnRenderEditor(sceneRenderer, camera);
             }
         );
+
         return ReadRgba8(sceneRenderer->GetFinalImage());
     };
 

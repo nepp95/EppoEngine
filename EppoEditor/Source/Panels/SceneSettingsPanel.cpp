@@ -22,10 +22,12 @@ namespace Eppo
         ImGui::SeparatorText("Environment");
         ImGui::PushID("Environment");
         ImGui::Checkbox("Physical sky", &environment.PhysicalSky);
+
         ImGui::SetItemTooltip(
             "Simulate the sky from the directional light. Its intensity is then the sunlight outside the atmosphere "
             "(about 120,000 lux)."
         );
+
         if (environment.PhysicalSky)
         {
             auto& atmosphere = environment.Atmosphere;
@@ -50,12 +52,14 @@ namespace Eppo
                 }
 
                 ImGui::SameLine();
+
                 if (ImGui::Button("X"))
                     environment.SkyboxHandle = 0;
             }
             else
             {
                 ImGui::Button("Skybox", ImVec2(100.0f, 0.0f));
+
                 if (ImGui::BeginDragDropTarget())
                 {
                     // Assets dragged from the content browser carry their handle.
@@ -68,15 +72,18 @@ namespace Eppo
                         else
                             Log::Warn("Dropped asset is not a texture; ignoring.");
                     }
+
                     ImGui::EndDragDropTarget();
                 }
             }
 
             ImGui::DragFloat("Intensity (cd/m2)", &environment.Intensity, 50.0f, 0.0f, 200000.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
             ImGui::SetItemTooltip("Luminance of a sky color or skybox value of 1.0. A clear daytime sky is roughly 5,000 - 20,000 cd/m2.");
+
             if (environment.SkyboxHandle)
             {
                 ImGui::Checkbox("Clamp sun", &environment.ClampSkyboxSun);
+
                 ImGui::SetItemTooltip(
                     "Keep the skybox's sun out of image based lighting so a directional light can provide it with shadows."
                 );
@@ -86,6 +93,7 @@ namespace Eppo
             ImGui::ColorEdit3("Horizon", glm::value_ptr(environment.HorizonColor));
             ImGui::ColorEdit3("Ground", glm::value_ptr(environment.GroundColor));
         }
+
         ImGui::PopID();
 
         auto& exposure = scene->GetExposureSettings();
@@ -107,6 +115,7 @@ namespace Eppo
             ImGui::DragFloat("Adapt to brighter", &exposure.AdaptationSpeedUp, 0.05f, 0.01f, 20.0f, "%.2f /s");
             ImGui::DragFloat("Adapt to darker", &exposure.AdaptationSpeedDown, 0.05f, 0.01f, 20.0f, "%.2f /s");
         }
+
         ImGui::PopID();
 
         auto& tonemap = scene->GetTonemapSettings();
@@ -115,6 +124,7 @@ namespace Eppo
         int tonemapper = static_cast<int>(tonemap.Operator);
         if (ImGui::Combo("Operator", &tonemapper, "AgX\0AgX (Punchy)\0Khronos PBR Neutral\0ACES (fitted)\0"))
             tonemap.Operator = static_cast<Tonemapper>(tonemapper);
+
         ImGui::PopID();
 
         auto& bloom = scene->GetBloomSettings();
@@ -132,6 +142,7 @@ namespace Eppo
         int quality = static_cast<int>(ambientOcclusion.Quality);
         if (ImGui::Combo("Quality", &quality, "Low\0Medium\0High\0Ultra\0"))
             ambientOcclusion.Quality = static_cast<AmbientOcclusionQuality>(quality);
+
         ImGui::DragFloat("Radius (m)", &ambientOcclusion.Radius, 0.01f, 0.05f, 10.0f, "%.2f");
         ImGui::SliderFloat("Falloff", &ambientOcclusion.Falloff, 0.05f, 1.0f, "%.2f");
         ImGui::DragFloat("Power", &ambientOcclusion.Power, 0.01f, 0.5f, 4.0f, "%.2f");
@@ -171,6 +182,7 @@ namespace Eppo
         int reflectionQuality = static_cast<int>(reflections.Quality);
         if (ImGui::Combo("Quality", &reflectionQuality, "Low\0Medium\0High\0Ultra\0"))
             reflections.Quality = static_cast<ReflectionQuality>(reflectionQuality);
+
         ImGui::SliderFloat("Max roughness", &reflections.MaxRoughness, 0.0f, 1.0f, "%.2f");
         ImGui::DragFloat("Thickness (m)", &reflections.Thickness, 0.005f, 0.01f, 2.0f, "%.3f");
         ImGui::EndDisabled();
@@ -182,6 +194,7 @@ namespace Eppo
         int antiAliasingMode = static_cast<int>(antiAliasing.Mode);
         if (ImGui::Combo("Mode", &antiAliasingMode, "None\0Temporal (TAA)\0"))
             antiAliasing.Mode = static_cast<AntiAliasingMode>(antiAliasingMode);
+
         ImGui::PopID();
     }
 }

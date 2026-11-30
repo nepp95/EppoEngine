@@ -25,6 +25,7 @@ void CSMain(const uint3 dispatchId : SV_DispatchThreadID)
 
     float3 accumulated = 0.0;
     float transmittance = 1.0;
+
     for (uint z = 0; z < uFog.GridSize.z; z++)
     {
         const float4 froxel = input.Load(int4(dispatchId.xy, z, 0));

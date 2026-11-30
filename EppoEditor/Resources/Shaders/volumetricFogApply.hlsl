@@ -23,6 +23,7 @@ float4 PSMain(const FullscreenVaryings input) : SV_Target
 
     // The sky lies beyond the volume: it receives all of it.
     float distance = uFog.MaxDistance;
+
     if (depth < 1.0)
         distance = length(ReconstructWorldPosition(input.TexCoord, depth, uFrame.InverseViewProjection) - uFrame.CameraPosition.xyz);
 

@@ -27,6 +27,7 @@ float4 PSMain(const FullscreenVaryings input) : SV_Target
     const float3 direction = ViewRayDirection(input.TexCoord, uFrame.InverseViewProjection);
 
     float3 radiance;
+
     if (uEnvironment.PhysicalSky != 0u)
     {
         radiance = SampleSkyLuminance(uAtmosphere, direction) + SampleSunDisk(uAtmosphere, direction);

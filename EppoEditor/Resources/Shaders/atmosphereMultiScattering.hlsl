@@ -48,6 +48,7 @@ void CSMain(const uint3 groupId : SV_GroupID, const uint threadIndex : SV_GroupI
 
     float3 luminance = 0.0;
     float3 transfer = 0.0;
+
     for (uint d = 0; d < DIRECTION_COUNT; d++)
     {
         luminance += s_Luminance[d];

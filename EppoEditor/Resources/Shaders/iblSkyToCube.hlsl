@@ -46,6 +46,7 @@ float4 PSMain(const CubeFaceVaryings input) : SV_Target
 
     if (uPC.Source == SKY_SOURCE_GRADIENT)
         return float4(GradientSky(direction), 1.0);
+
     if (uPC.Source == SKY_SOURCE_PHYSICAL)
         return float4(SampleSkyLuminance(uAtmosphere, direction), 1.0);
 

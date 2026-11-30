@@ -41,6 +41,7 @@ void CSMain(const uint3 dispatchId : SV_DispatchThreadID)
     const float3 scattering = extinction * uFog.Albedo;
 
     float3 inScattered = 0.0;
+
     if (extinction > 0.0)
     {
         if (uLights.HasDirectionalLight != 0u)

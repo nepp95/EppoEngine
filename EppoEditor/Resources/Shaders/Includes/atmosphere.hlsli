@@ -82,6 +82,7 @@ float RaySphereIntersectNearest(const float3 origin, const float3 direction, con
     const float far = -b + root;
     if (near < 0.0 && far < 0.0)
         return -1.0;
+
     return near < 0.0 ? far : near;
 }
 
@@ -162,8 +163,10 @@ ScatteringResult IntegrateScattering(
     const float groundDistance = RaySphereIntersectNearest(origin, direction, atmosphere.BottomRadius);
     const float topDistance = RaySphereIntersectNearest(origin, direction, atmosphere.TopRadius);
     float distance = topDistance;
+
     if (groundDistance > 0.0)
         distance = min(distance, groundDistance);
+
     distance = min(distance, maxDistance);
     if (distance <= 0.0)
         return result;
@@ -173,6 +176,7 @@ ScatteringResult IntegrateScattering(
     const float miePhase = uniformPhase ? 1.0 / (4.0 * PI) : MiePhase(atmosphere.MieAnisotropy, cosTheta);
 
     float t = 0.0;
+
     for (uint i = 0; i < sampleCount; i++)
     {
         // Midpoint sampling with steps that grow quadratically towards the far end, where the air is thin.
@@ -193,8 +197,10 @@ ScatteringResult IntegrateScattering(
 
         // The multiple scattering LUT is being built when the phase is uniform; it must not be read then.
         float3 multiScattering = 0.0;
+
         if (!uniformPhase)
             multiScattering = SampleMultiScattering(atmosphere, height, sunCosZenith);
+
         const float3 phaseScattering = medium.RayleighScattering * rayleighPhase + medium.MieScattering * miePhase;
         const float3 inScattered = phaseScattering * sunTransmittance * planetShadow + multiScattering * medium.Scattering;
 
@@ -264,6 +270,7 @@ float2 SkyViewLutUv(const AtmosphereData atmosphere, const bool intersectsGround
     const float zenithHorizonAngle = PI - beta;
 
     float2 uv;
+
     if (!intersectsGround)
     {
         float coord = acos(viewCosZenith) / zenithHorizonAngle;
@@ -307,6 +314,7 @@ float3 SampleSkyLuminance(const AtmosphereData atmosphere, const float3 directio
         const float groundDistance = RaySphereIntersectNearest(origin, direction, atmosphere.BottomRadius);
         const float3 groundPosition = origin + direction * groundDistance;
         const float3 groundUp = normalize(groundPosition);
+
         const float3 viewTransmittance = saturate(
             SampleTransmittance(atmosphere, atmosphere.BottomRadius, dot(groundUp, -direction)) /
             max(SampleTransmittance(atmosphere, height, -viewCosZenith), 1e-6)

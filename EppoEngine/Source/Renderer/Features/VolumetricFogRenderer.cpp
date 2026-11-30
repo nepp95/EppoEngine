@@ -60,6 +60,7 @@ namespace Eppo
             .IsStorage = true,
             .DebugName = "Image Fog Scattering",
         };
+
         m_Scattering = Image::Create(spec);
 
         spec.DebugName = "Image Fog Volume";
@@ -119,6 +120,7 @@ namespace Eppo
             m_InjectPass->Bake();
 
             SetState(commandBuffer, m_Scattering, nvrhi::ResourceStates::UnorderedAccess);
+
             m_InjectPass->Dispatch(
                 commandBuffer, ComputePass::GetGroupCount(grid.x, s_InjectGroupSize), ComputePass::GetGroupCount(grid.y, s_InjectGroupSize),
                 ComputePass::GetGroupCount(grid.z, s_InjectGroupSize), pushConstants
@@ -141,10 +143,12 @@ namespace Eppo
 
             SetState(commandBuffer, m_Scattering, nvrhi::ResourceStates::ShaderResource);
             SetState(commandBuffer, m_Integrated, nvrhi::ResourceStates::UnorderedAccess);
+
             m_IntegratePass->Dispatch(
                 commandBuffer, ComputePass::GetGroupCount(grid.x, s_IntegrateGroupSize),
                 ComputePass::GetGroupCount(grid.y, s_IntegrateGroupSize), 1, pushConstants
             );
+
             SetState(commandBuffer, m_Integrated, nvrhi::ResourceStates::ShaderResource);
         }
 

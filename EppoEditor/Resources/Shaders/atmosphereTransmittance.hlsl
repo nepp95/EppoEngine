@@ -32,6 +32,7 @@ void CSMain(const uint3 dispatchId : SV_DispatchThreadID)
 
     float3 opticalDepth = 0.0;
     const float dt = max(distance, 0.0) / float(SAMPLE_COUNT);
+
     for (uint i = 0; i < SAMPLE_COUNT; i++)
         opticalDepth += SampleMedium(uAtmosphere, origin + direction * (float(i) + 0.5) * dt).Extinction * dt;
 

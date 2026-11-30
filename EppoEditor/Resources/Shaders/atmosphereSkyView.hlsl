@@ -32,6 +32,7 @@ void CSMain(const uint3 dispatchId : SV_DispatchThreadID)
     const float sunCosZenith = uAtmosphere.SunDirection.y;
     const float3 sunDirection = float3(sqrt(saturate(1.0 - sunCosZenith * sunCosZenith)), sunCosZenith, 0.0);
     const float viewSinZenith = sqrt(saturate(1.0 - viewCosZenith * viewCosZenith));
+
     const float3 direction = float3(
         viewSinZenith * lightViewCosAngle, viewCosZenith, viewSinZenith * sqrt(saturate(1.0 - lightViewCosAngle * lightViewCosAngle))
     );

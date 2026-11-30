@@ -139,6 +139,7 @@ float4 PSMain(const Varyings input, const bool isFrontFace : SV_IsFrontFace) : S
     const float4 fog = SampleFogVolume(
         uFog, uFogVolume, uLinearSampler, input.Position.xy * uFrame.ViewportSize.zw, length(surface.Position - uFrame.CameraPosition.xyz)
     );
+
     color = color * fog.a + fog.rgb;
 
     return float4(min(color, HALF_MAX) * alpha, alpha);

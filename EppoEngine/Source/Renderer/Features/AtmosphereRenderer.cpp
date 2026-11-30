@@ -65,6 +65,7 @@ namespace Eppo
     auto AtmosphereRenderer::BuildAtmosphere(const AtmosphereSettings& settings) -> AtmosphereData
     {
         const float mieScale = glm::max(settings.MieScale, 0.0f);
+
         return AtmosphereData{
             .RayleighScattering = s_RayleighScattering * glm::max(settings.RayleighScale, 0.0f),
             .BottomRadius = s_BottomRadius,
@@ -85,6 +86,7 @@ namespace Eppo
         -> glm::vec3
     {
         const glm::vec3 origin(0.0f, height, 0.0f);
+
         const auto intersect = [&](const float radius) -> float
         {
             const float b = glm::dot(origin, direction);
@@ -92,6 +94,7 @@ namespace Eppo
             const float discriminant = b * b - c;
             if (discriminant < 0.0f)
                 return -1.0f;
+
             const float root = glm::sqrt(discriminant);
             return -b - root >= 0.0f ? -b - root : -b + root;
         };
@@ -105,6 +108,7 @@ namespace Eppo
         const float dt = distance / static_cast<float>(sampleCount);
 
         glm::vec3 opticalDepth(0.0f);
+
         for (uint32_t i = 0; i < sampleCount; i++)
         {
             const glm::vec3 position = origin + direction * ((static_cast<float>(i) + 0.5f) * dt);
@@ -113,6 +117,7 @@ namespace Eppo
             const float mieDensity = glm::exp(atmosphere.MieDensityScale * altitude);
             const float ozoneDensity =
                 glm::clamp(1.0f - glm::abs(altitude - atmosphere.OzoneCenter) / atmosphere.OzoneHalfWidth, 0.0f, 1.0f);
+
             opticalDepth += (atmosphere.RayleighScattering * rayleighDensity + atmosphere.MieExtinction * mieDensity +
                              atmosphere.OzoneAbsorption * ozoneDensity) *
                 dt;
@@ -126,6 +131,7 @@ namespace Eppo
         EP_PROFILE_FN("AtmosphereRenderer::Prepare");
 
         const AtmosphereData atmosphere = BuildAtmosphere(settings);
+
         // Only the medium affects the transmittance and multiple scattering LUTs.
         m_LutsDirty |= atmosphere.RayleighScattering != m_AtmosphereData.RayleighScattering ||
             atmosphere.MieScattering != m_AtmosphereData.MieScattering || atmosphere.OzoneAbsorption != m_AtmosphereData.OzoneAbsorption ||
@@ -161,6 +167,7 @@ namespace Eppo
         m_AtmosphereData.TransmittanceIndex = m_TransmittanceLut->GetBindlessIndex();
         m_AtmosphereData.MultiScatteringIndex = m_MultiScatteringLut->GetBindlessIndex();
         m_AtmosphereData.SkyViewIndex = m_SkyViewLut->GetBindlessIndex();
+
         m_AtmosphereData.SamplerIndex = DeviceManager::Get()
                                             ->GetRenderer()
                                             ->GetSampler(
@@ -192,21 +199,25 @@ namespace Eppo
             SetState(commandBuffer, m_TransmittanceLut, nvrhi::ResourceStates::UnorderedAccess);
             m_TransmittancePass->SetInput(0, 1, m_AtmosphereUB);
             m_TransmittancePass->Bake();
+
             m_TransmittancePass->Dispatch(
                 commandBuffer, ComputePass::GetGroupCount(s_TransmittanceLutSize.x, s_GroupSize),
                 ComputePass::GetGroupCount(s_TransmittanceLutSize.y, s_GroupSize), 1,
                 PushConstants{ .OutputIndex = m_TransmittanceLut->GetBindlessStorageIndex() }
             );
+
             SetState(commandBuffer, m_TransmittanceLut, nvrhi::ResourceStates::ShaderResource);
 
             // One group per texel, one thread per integration direction.
             SetState(commandBuffer, m_MultiScatteringLut, nvrhi::ResourceStates::UnorderedAccess);
             m_MultiScatteringPass->SetInput(0, 1, m_AtmosphereUB);
             m_MultiScatteringPass->Bake();
+
             m_MultiScatteringPass->Dispatch(
                 commandBuffer, s_MultiScatteringLutSize, s_MultiScatteringLutSize, 1,
                 PushConstants{ .OutputIndex = m_MultiScatteringLut->GetBindlessStorageIndex() }
             );
+
             SetState(commandBuffer, m_MultiScatteringLut, nvrhi::ResourceStates::ShaderResource);
 
             m_LutsDirty = false;
@@ -215,11 +226,13 @@ namespace Eppo
         SetState(commandBuffer, m_SkyViewLut, nvrhi::ResourceStates::UnorderedAccess);
         m_SkyViewPass->SetInput(0, 1, m_AtmosphereUB);
         m_SkyViewPass->Bake();
+
         m_SkyViewPass->Dispatch(
             commandBuffer, ComputePass::GetGroupCount(s_SkyViewLutSize.x, s_GroupSize),
             ComputePass::GetGroupCount(s_SkyViewLutSize.y, s_GroupSize), 1,
             PushConstants{ .OutputIndex = m_SkyViewLut->GetBindlessStorageIndex() }
         );
+
         SetState(commandBuffer, m_SkyViewLut, nvrhi::ResourceStates::ShaderResource);
     }
 }
