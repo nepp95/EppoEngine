@@ -176,6 +176,7 @@ float PointShadow(const ShadowData shadow, const PointLight light, const uint in
     SamplerState shadowSampler = SamplerDescriptorHeap[shadow.PointShadowSamplerIndex];
 
     float visibleSamples = 0.0;
+
     [unroll]
     for (uint tap = 0; tap < 8; tap++)
     {

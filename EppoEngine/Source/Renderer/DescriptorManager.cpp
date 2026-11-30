@@ -112,6 +112,7 @@ namespace Eppo
             slot, image->GetTexture(), image->GetFormat(),
             nvrhi::TextureSubresourceSet(mipLevel, 1, 0, nvrhi::TextureSubresourceSet::AllArraySlices), image->GetStorageDimension()
         );
+
         EP_ASSERT(m_ResourceHeap->DescriptorTable->getCapacity() > slot);
         device->writeDescriptorTable(m_ResourceHeap->DescriptorTable, item);
 

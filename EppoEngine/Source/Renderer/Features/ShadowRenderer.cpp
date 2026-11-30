@@ -65,6 +65,7 @@ namespace Eppo
             };
 
             LayeredPass result;
+
             result.Pass = CreateRef<RenderPass>(RenderPassSpecification{
                 .Name = name,
                 .Pipeline = CreateRef<Pipeline>(pipelineSpec, framebufferInfo),
@@ -162,6 +163,7 @@ namespace Eppo
 
         {
             const ScopedGpuPass scope(context.CommandBuffer, m_PointPass->GetName());
+
             if (lights.PointLightCount > 0)
                 RenderLayered(context, drawList, m_PointPass, m_PointDoubleSidedPipeline, s_ShadowTypePoint, lights.PointLightCount * 6);
         }
@@ -191,6 +193,7 @@ namespace Eppo
                 // Blended surfaces do not cast shadows.
                 if (material.AlphaMode == MaterialAlphaMode::Blend)
                     return nullptr;
+
                 return material.DoubleSided ? doubleSidedPipeline->GetPipeline() : pass->GetPipeline()->GetPipeline();
             },
             [shadowType, layerCount](const nvrhi::CommandListHandle& commandList, const uint32_t drawIndex)
@@ -209,11 +212,13 @@ namespace Eppo
         const float nearClip = glm::max(frame.NearClip, 0.001f);
         const float farClip = glm::max(frame.FarClip, nearClip);
         m_ShadowData.ShadowDistance = farClip;
+
         if (farClip <= nearClip)
             return;
 
         // View-space split depths: a blend of logarithmic (even texel density) and uniform splits.
         std::array<float, s_CascadeCount> splits{};
+
         for (uint32_t i = 0; i < s_CascadeCount; i++)
         {
             const float fraction = static_cast<float>(i + 1) / static_cast<float>(s_CascadeCount);
@@ -229,6 +234,7 @@ namespace Eppo
         const glm::mat4 inverseViewProjection = glm::inverse(frame.UnjitteredViewProjection);
         std::array<glm::vec3, 8> frustumCorners{};
         uint32_t cornerIndex = 0;
+
         for (uint32_t z = 0; z < 2; z++)
         {
             for (uint32_t y = 0; y < 2; y++)
@@ -238,6 +244,7 @@ namespace Eppo
                     const glm::vec4 ndc(
                         static_cast<float>(x) * 2.0f - 1.0f, static_cast<float>(y) * 2.0f - 1.0f, static_cast<float>(z), 1.0f
                     );
+
                     const glm::vec4 world = inverseViewProjection * ndc;
                     frustumCorners[cornerIndex++] = glm::vec3(world) / world.w;
                 }
@@ -248,6 +255,7 @@ namespace Eppo
         const glm::vec3 lightUp = glm::abs(glm::dot(lightDirection, worldUp)) > 0.99f ? glm::vec3(1.0f, 0.0f, 0.0f) : worldUp;
 
         float cascadeNear = nearClip;
+
         for (uint32_t cascade = 0; cascade < s_CascadeCount; cascade++)
         {
             const float cascadeFar = splits[cascade];
@@ -256,6 +264,7 @@ namespace Eppo
 
             // Slice this cascade's eight corners along each near->far frustum edge.
             std::array<glm::vec3, 8> corners{};
+
             for (uint32_t i = 0; i < 4; i++)
             {
                 const glm::vec3 edge = frustumCorners[i + 4] - frustumCorners[i];
@@ -264,14 +273,18 @@ namespace Eppo
             }
 
             glm::vec3 center(0.0f);
+
             for (const glm::vec3& corner : corners)
                 center += corner;
+
             center /= static_cast<float>(corners.size());
 
             // Bounding-sphere radius, rounded up so small frustum changes don't resize the map.
             float radius = 0.0f;
+
             for (const glm::vec3& corner : corners)
                 radius = glm::max(radius, glm::length(corner - center));
+
             radius = glm::ceil(radius * 16.0f) / 16.0f;
 
             // Snap the center to shadow texels so sub-texel camera motion doesn't shimmer. The snap view shares its
@@ -288,6 +301,7 @@ namespace Eppo
 
             // Pull the near plane back to include casters outside the view frustum that shadow into it.
             float minimumCasterDistance = -radius;
+
             for (const auto& command : drawList.GetCommands() | std::views::values)
             {
                 const AABB& bounds = command.Mesh->GetBounds();
@@ -337,6 +351,7 @@ namespace Eppo
             glm::vec3(1.0f, 0.0f, 0.0f),  glm::vec3(-1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f),
             glm::vec3(0.0f, -1.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f),  glm::vec3(0.0f, 0.0f, -1.0f),
         };
+
         constexpr std::array ups = {
             glm::vec3(0.0f, -1.0f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f),
             glm::vec3(0.0f, 0.0f, -1.0f), glm::vec3(0.0f, -1.0f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f),

@@ -140,6 +140,7 @@ TEST(ProjectExport, ProjectExporter_PacksEngineShadersInsteadOfShippingThemLoose
     EXPECT_TRUE(gameData.PackedShaderIncludes.contains("Includes/platform.hlsli"));
     EXPECT_TRUE(gameData.PackedShaderIncludes.contains("Includes/common.hlsli"));
     EXPECT_TRUE(gameData.PackedShaderIncludes.contains("Includes/brdf.hlsli"));
+
     for (const auto& source : gameData.PackedShaderIncludes | std::views::values)
         EXPECT_TRUE(!source.empty());
 

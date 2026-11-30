@@ -287,6 +287,7 @@ namespace Eppo
                 ImGui::ColorEdit3("Color", glm::value_ptr(component.Color));
                 ImGui::DragFloat("Illuminance (lux)", &component.Intensity, 100.0f, 0.0f, 200000.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
                 ImGui::SetItemTooltip("Direct sunlight ~100,000 lx, overcast daylight ~10,000 lx, moonlight ~0.3 lx.");
+
                 if (component.Intensity < 0.0f)
                     component.Intensity = 0.0f;
             }
@@ -299,6 +300,7 @@ namespace Eppo
                 ImGui::ColorEdit3("Color", glm::value_ptr(component.Color));
                 ImGui::DragFloat("Power (lm)", &component.Intensity, 10.0f, 0.0f, 1000000.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
                 ImGui::SetItemTooltip("Luminous power. A 60 W incandescent bulb emits ~800 lm, a candle ~12 lm.");
+
                 if (component.Intensity < 0.0f)
                     component.Intensity = 0.0f;
                 ImGui::DragFloat("Range", &component.Range, 0.1f, 0.01f, 0.0f);

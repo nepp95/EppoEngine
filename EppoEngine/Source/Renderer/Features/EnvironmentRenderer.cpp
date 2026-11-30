@@ -173,16 +173,20 @@ namespace Eppo
                 source.ZenithColor = source.HorizonColor = source.GroundColor = glm::vec3(0.0f);
             else
                 source.ClampSun = false;
+
             return source;
         };
+
         const auto matches = [&](const std::optional<SkySource>& other) -> bool
         {
             return other && normalized(*other) == normalized(sky);
         };
+
         if (matches(m_BakedSky) || matches(m_PendingSky))
             return;
 
         Ref<Image> skybox = nullptr;
+
         if (sky.SkyboxHandle)
         {
             const auto& project = Project::GetActive();
@@ -201,6 +205,7 @@ namespace Eppo
                     m_PendingSky = sky;
                     m_PendingSky->SkyboxHandle = 0;
                 }
+
                 return;
             }
         }
@@ -214,8 +219,10 @@ namespace Eppo
         if (!m_CubeFacesUploaded)
         {
             std::array<glm::mat4, 6> faces{};
+
             for (uint32_t face = 0; face < 6; face++)
                 faces.at(face) = GenerateFaceInverseViewProjection(face);
+
             m_CubeFacesUB->SetData(commandList, faces.data(), sizeof(faces));
             m_CubeFacesUploaded = true;
         }
@@ -226,6 +233,7 @@ namespace Eppo
         {
             for (uint32_t mip = 0; mip + 1 < m_EnvironmentCube->GetMipLevels(); mip++)
                 static_cast<void>(m_EnvironmentCube->GetBindlessIndex(nvrhi::TextureSubresourceSet(mip, 1, 0, 6)));
+
             if (m_PendingSkybox)
                 static_cast<void>(m_PendingSkybox->GetBindlessIndex());
         }
@@ -235,6 +243,7 @@ namespace Eppo
         m_EnvironmentData.IrradianceCubeIndex = m_IrradianceCube->GetBindlessIndex();
         m_EnvironmentData.PrefilterCubeIndex = m_PrefilterCube->GetBindlessIndex();
         m_EnvironmentData.DfgLutIndex = m_DfgLut->GetBindlessIndex();
+
         m_EnvironmentData.SamplerIndex = renderer
                                              ->GetSampler(
                                                  SamplerSpecification{
@@ -322,6 +331,7 @@ namespace Eppo
         // Environment mip chain; prefiltering picks source mips by sample density, which keeps it noise free.
         m_EnvironmentMipPass->SetInput(0, 1, m_CubeFacesUB);
         m_EnvironmentMipPass->Bake();
+
         for (uint32_t mip = 1; mip < m_EnvironmentCube->GetMipLevels(); mip++)
         {
             const nvrhi::TextureSubresourceSet source(mip - 1, 1, 0, 6);
@@ -339,6 +349,7 @@ namespace Eppo
             m_EnvironmentMipPass->SetSubresources(nvrhi::TextureSubresourceSet(mip, 1, 0, 6));
             RenderUtils::DrawFullscreen(commandBuffer, m_EnvironmentMipPass, &pushConstants, sizeof(pushConstants), 6);
         }
+
         RenderUtils::TransitionToShaderResource(commandBuffer, m_EnvironmentCube);
 
         // Convolutions share one push constant layout (iblIrradiance.hlsl / iblPrefilter.hlsl).
@@ -349,17 +360,20 @@ namespace Eppo
             float MaxLuminance;
             float SourceMipBias;
         };
+
         const float maxLuminance = m_PendingSkybox && m_PendingSky->ClampSun ? s_SunClampLuminance : 65504.0f;
 
         m_IrradiancePass->SetInput(0, 0, m_EnvironmentCube);
         m_IrradiancePass->SetInput(0, 0, context.LinearClampSampler);
         m_IrradiancePass->SetInput(0, 1, m_CubeFacesUB);
         m_IrradiancePass->Bake();
+
         {
             const ConvolutionPushConstants pushConstants{
                 .EnvMapSize = static_cast<float>(s_EnvironmentSize),
                 .MaxLuminance = maxLuminance,
             };
+
             RenderUtils::DrawFullscreen(commandBuffer, m_IrradiancePass, &pushConstants, sizeof(pushConstants), 6);
         }
 
@@ -367,6 +381,7 @@ namespace Eppo
         m_PrefilterPass->SetInput(0, 0, context.LinearClampSampler);
         m_PrefilterPass->SetInput(0, 1, m_CubeFacesUB);
         m_PrefilterPass->Bake();
+
         for (uint32_t mip = 0; mip < s_PrefilterMipLevels; mip++)
         {
             const ConvolutionPushConstants pushConstants{

@@ -63,6 +63,7 @@ float3 EvaluateImageBasedLighting(const EnvironmentData environment, const Surfa
     {
         // The coat reflects the environment on top and attenuates everything underneath.
         const float Fc = F_Schlick(0.04, 1.0, surface.NoV) * surface.Clearcoat;
+
         const float3 coat = SamplePrefiltered(
             environment, DominantSpecularDirection(surface.N, R, surface.ClearcoatAlpha), surface.ClearcoatPerceptualRoughness
         );

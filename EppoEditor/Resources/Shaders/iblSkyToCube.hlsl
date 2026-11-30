@@ -31,6 +31,7 @@ float3 GradientSky(const float3 direction)
     const float height = direction.y;
     if (height > 0.0)
         return lerp(uPC.HorizonColor.rgb, uPC.ZenithColor.rgb, sqrt(height));
+
     return lerp(uPC.HorizonColor.rgb, uPC.GroundColor.rgb, sqrt(-height));
 }
 
