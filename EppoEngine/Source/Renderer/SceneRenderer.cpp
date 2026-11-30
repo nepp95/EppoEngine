@@ -57,7 +57,11 @@ namespace Eppo
 
         // Lighting starts from the authored exposure until the first metering pass has run.
         const float initialEV100 = scene ? scene->GetExposureSettings().EV100 : ExposureSettings{}.EV100;
-        const ExposureData initialExposure{ .Exposure = ExposureFromEV100(initialEV100), .EV100 = initialEV100 };
+        const ExposureData initialExposure{
+            .Exposure = ExposureFromEV100(initialEV100),
+            .EV100 = initialEV100,
+            .PreviousExposure = ExposureFromEV100(initialEV100),
+        };
         m_Context.ExposureSB->SetData(&initialExposure, sizeof(ExposureData));
 
         // G-buffer (layout documented in Includes/gbuffer.hlsli)
@@ -104,7 +108,9 @@ namespace Eppo
         m_ShadowRenderer = CreateScopedPtr<ShadowRenderer>(m_Context.Width, m_Context.Height);
         m_AmbientOcclusionRenderer = CreateScopedPtr<AmbientOcclusionRenderer>(m_Context.Width, m_Context.Height);
         m_EnvironmentRenderer = CreateScopedPtr<EnvironmentRenderer>(m_LightingPass->GetFramebuffer());
+        m_ReflectionRenderer = CreateScopedPtr<ReflectionRenderer>(m_Context.Width, m_Context.Height);
         m_ForwardRenderer = CreateScopedPtr<ForwardRenderer>(m_Context.Width, m_Context.Height);
+        m_TemporalAntiAliasingRenderer = CreateScopedPtr<TemporalAntiAliasingRenderer>(m_Context.Width, m_Context.Height);
         m_PostProcessRenderer = CreateScopedPtr<PostProcessRenderer>(m_Context.Width, m_Context.Height);
 
         // Debug wireframes, drawn over the final image and depth-tested against the scene
@@ -158,19 +164,22 @@ namespace Eppo
         };
 
         const std::vector<Row> rows{
-            { .Label = m_ShadowRenderer->GetDirectionalPass()->GetName(),  .Passes = { m_ShadowRenderer->GetDirectionalPass() }          },
-            { .Label = m_ShadowRenderer->GetPointPass()->GetName(),        .Passes = { m_ShadowRenderer->GetPointPass() }                },
-            { .Label = m_GeometryPass->GetName(),                          .Passes = { m_GeometryPass }                                  },
-            { .Label = "Contact Shadows",                                  .ComputePasses = { m_ShadowRenderer->GetContactShadowPass() } },
-            { .Label = "GTAO",                                             .ComputePasses = m_AmbientOcclusionRenderer->GetPasses()      },
-            { .Label = m_LightingPass->GetName(),                          .Passes = { m_LightingPass }                                  },
-            { .Label = m_EnvironmentRenderer->GetSkyPass()->GetName(),     .Passes = { m_EnvironmentRenderer->GetSkyPass() }             },
-            { .Label = "Forward",                                          .Passes = m_ForwardRenderer->GetPasses()                      },
-            { .Label = "Exposure",                                         .ComputePasses = m_PostProcessRenderer->GetExposurePasses()   },
-            { .Label = "Bloom Downsample",                                 .Passes = { m_PostProcessRenderer->GetBloomPasses().at(0) }   },
-            { .Label = "Bloom Upsample",                                   .Passes = { m_PostProcessRenderer->GetBloomPasses().at(1) }   },
-            { .Label = m_PostProcessRenderer->GetTonemapPass()->GetName(), .Passes = { m_PostProcessRenderer->GetTonemapPass() }         },
-            { .Label = m_WireframePass->GetName(),                         .Passes = { m_WireframePass }                                 },
+            { .Label = m_ShadowRenderer->GetDirectionalPass()->GetName(),  .Passes = { m_ShadowRenderer->GetDirectionalPass() }           },
+            { .Label = m_ShadowRenderer->GetPointPass()->GetName(),        .Passes = { m_ShadowRenderer->GetPointPass() }                 },
+            { .Label = m_GeometryPass->GetName(),                          .Passes = { m_GeometryPass }                                   },
+            { .Label = "Contact Shadows",                                  .ComputePasses = { m_ShadowRenderer->GetContactShadowPass() }  },
+            { .Label = "GTAO",                                             .ComputePasses = m_AmbientOcclusionRenderer->GetPasses()       },
+            { .Label = "SSR",                                              .ComputePasses = m_ReflectionRenderer->GetPasses()             },
+            { .Label = m_LightingPass->GetName(),                          .Passes = { m_LightingPass }                                   },
+            { .Label = m_EnvironmentRenderer->GetSkyPass()->GetName(),     .Passes = { m_EnvironmentRenderer->GetSkyPass() }              },
+            { .Label = "Forward",                                          .Passes = m_ForwardRenderer->GetPasses()                       },
+            { .Label = "TAA",                                              .ComputePasses = { m_TemporalAntiAliasingRenderer->GetPass() } },
+            { .Label = "SSR History",                                      .Passes = { m_ReflectionRenderer->GetHistoryPass() }           },
+            { .Label = "Exposure",                                         .ComputePasses = m_PostProcessRenderer->GetExposurePasses()    },
+            { .Label = "Bloom Downsample",                                 .Passes = { m_PostProcessRenderer->GetBloomPasses().at(0) }    },
+            { .Label = "Bloom Upsample",                                   .Passes = { m_PostProcessRenderer->GetBloomPasses().at(1) }    },
+            { .Label = m_PostProcessRenderer->GetTonemapPass()->GetName(), .Passes = { m_PostProcessRenderer->GetTonemapPass() }          },
+            { .Label = m_WireframePass->GetName(),                         .Passes = { m_WireframePass }                                  },
         };
 
         ImGui::Begin("Scene Renderer");
@@ -258,14 +267,23 @@ namespace Eppo
         m_Time += m_Context.DeltaTime;
         m_Context.FrameIndex++;
 
+        // Temporal anti-aliasing renders every frame from a slightly different sub-pixel position. Offsetting in clip
+        // space (a translation applied after the projection) works for perspective and orthographic cameras alike.
+        const bool temporalAntiAliasing = m_Scene && m_Scene->GetAntiAliasingSettings().Mode == AntiAliasingMode::Temporal;
+        const glm::vec2 jitter = temporalAntiAliasing
+            ? TemporalAntiAliasingRenderer::GetJitter(m_Context.FrameIndex, m_Context.Width, m_Context.Height)
+            : glm::vec2(0.0f);
+        const glm::mat4 jitteredProjection = glm::translate(glm::mat4(1.0f), glm::vec3(jitter, 0.0f)) * projection;
+
         const glm::mat4 viewProjection = projection * view;
+        const glm::mat4 jitteredViewProjection = jitteredProjection * view;
         m_FrameData = FrameData{
             .View = view,
-            .Projection = projection,
-            .ViewProjection = viewProjection,
+            .Projection = jitteredProjection,
+            .ViewProjection = jitteredViewProjection,
             .InverseView = glm::inverse(view),
-            .InverseProjection = glm::inverse(projection),
-            .InverseViewProjection = glm::inverse(viewProjection),
+            .InverseProjection = glm::inverse(jitteredProjection),
+            .InverseViewProjection = glm::inverse(jitteredViewProjection),
             .UnjitteredViewProjection = viewProjection,
             .PreviousViewProjection = m_HasPreviousFrame ? m_FrameData.UnjitteredViewProjection : viewProjection,
             .CameraPosition = glm::vec4(position, 1.0f),
@@ -273,6 +291,7 @@ namespace Eppo
                 static_cast<float>(m_Context.Width), static_cast<float>(m_Context.Height), 1.0f / static_cast<float>(m_Context.Width),
                 1.0f / static_cast<float>(m_Context.Height)
             ),
+            .Jitter = jitter,
             .NearClip = nearClip,
             .FarClip = farClip,
             .Time = m_Time,
@@ -363,7 +382,9 @@ namespace Eppo
         m_LightingPass->Resize(width, height);
         m_AmbientOcclusionRenderer->Resize(width, height);
         m_ShadowRenderer->Resize(width, height);
+        m_ReflectionRenderer->Resize(width, height);
         m_ForwardRenderer->Resize(width, height);
+        m_TemporalAntiAliasingRenderer->Resize(width, height);
         m_PostProcessRenderer->Resize(width, height);
     }
 
@@ -393,9 +414,15 @@ namespace Eppo
         m_DrawList.Prepare(glm::vec3(m_FrameData.CameraPosition));
         m_ShadowRenderer->Prepare(m_FrameData, m_LightData, m_DrawList, m_Scene ? m_Scene->GetShadowSettings() : ShadowSettings{});
 
+        // Must agree with the jitter BeginScene applied.
+        m_TemporalAntiAliasingRenderer->Prepare(
+            m_Scene ? m_Scene->GetAntiAliasingSettings() : AntiAliasingSettings{ .Mode = AntiAliasingMode::None }
+        );
+
         if (m_Scene)
         {
             m_AmbientOcclusionRenderer->Prepare(m_Scene->GetAmbientOcclusionSettings());
+            m_ReflectionRenderer->Prepare(m_Scene->GetReflectionSettings());
             m_EnvironmentRenderer->Prepare(m_Scene->GetEnvironmentSettings());
             m_PostProcessRenderer->Prepare(m_Scene->GetExposureSettings(), m_Scene->GetBloomSettings(), m_Scene->GetTonemapSettings());
         }
@@ -431,6 +458,10 @@ namespace Eppo
         }
         for (const auto& pass : m_PostProcessRenderer->GetExposurePasses())
             pass->GetStatistics() = {};
+        for (const auto& pass : m_ReflectionRenderer->GetPasses())
+            pass->GetStatistics() = {};
+        m_ReflectionRenderer->GetHistoryPass()->GetStatistics() = {};
+        m_TemporalAntiAliasingRenderer->GetPass()->GetStatistics() = {};
 
         UploadRenderData();
 
@@ -441,6 +472,7 @@ namespace Eppo
         const auto& gbuffer = m_GeometryPass->GetFramebuffer();
         m_ShadowRenderer->RenderContactShadows(m_Context, gbuffer->GetDepthImage());
         m_AmbientOcclusionRenderer->Render(m_Context, gbuffer->GetDepthImage(), gbuffer->GetImage(1));
+        m_ReflectionRenderer->Render(m_Context, gbuffer->GetDepthImage(), gbuffer->GetImage(1));
 
         LightingPass();
         m_EnvironmentRenderer->RenderSky(m_Context, gbuffer->GetDepthImage());
@@ -449,7 +481,12 @@ namespace Eppo
             m_ShadowRenderer->GetShadowBuffer(), m_EnvironmentRenderer->GetEnvironmentBuffer()
         );
 
-        const auto& sceneColor = m_LightingPass->GetFramebuffer()->GetFinalImage();
+        // Everything after this point sees the anti-aliased image; it is also what the next frame reflects.
+        const auto& litColor = m_LightingPass->GetFramebuffer()->GetFinalImage();
+        m_TemporalAntiAliasingRenderer->Render(m_Context, litColor, gbuffer->GetDepthImage());
+        const auto& sceneColor = m_TemporalAntiAliasingRenderer->IsEnabled() ? m_TemporalAntiAliasingRenderer->GetOutput() : litColor;
+        m_ReflectionRenderer->CaptureHistory(m_Context, sceneColor);
+
         m_PostProcessRenderer->RenderExposure(m_Context, sceneColor);
         m_PostProcessRenderer->RenderBloom(m_Context, sceneColor);
         m_PostProcessRenderer->RenderTonemap(m_Context, sceneColor);
@@ -474,8 +511,11 @@ namespace Eppo
         const auto& gbuffer = m_GeometryPass->GetFramebuffer();
         m_AmbientOcclusionRenderer->RegisterBindlessViews(gbuffer->GetDepthImage(), gbuffer->GetImage(1));
         m_ShadowRenderer->RegisterBindlessViews(gbuffer->GetDepthImage());
-        m_ForwardRenderer->RegisterBindlessViews(m_LightingPass->GetFramebuffer()->GetFinalImage());
+        m_ReflectionRenderer->RegisterBindlessViews(gbuffer->GetDepthImage(), gbuffer->GetImage(1));
+        m_ForwardRenderer->RegisterBindlessViews();
+        m_TemporalAntiAliasingRenderer->RegisterBindlessViews(m_LightingPass->GetFramebuffer()->GetFinalImage(), gbuffer->GetDepthImage());
         m_PostProcessRenderer->RegisterBindlessViews(m_LightingPass->GetFramebuffer()->GetFinalImage());
+        m_PostProcessRenderer->RegisterBindlessViews(m_TemporalAntiAliasingRenderer->GetOutput());
         m_WireframeInstanceSB->SetData(commandList, m_WireframeTransforms.data(), m_WireframeTransforms.size() * sizeof(glm::mat4));
     }
 
@@ -536,6 +576,7 @@ namespace Eppo
         m_LightingPass->SetInput(0, 6, m_Context.ExposureSB);
         m_LightingPass->SetInput(0, 7, m_ShadowRenderer->GetContactShadows());
         m_LightingPass->SetInput(0, 8, gbuffer->GetImage(4));
+        m_LightingPass->SetInput(0, 9, m_ReflectionRenderer->GetReflections());
         m_LightingPass->Bake();
 
         const ScopedGpuPass scope(m_Context.CommandBuffer, m_LightingPass->GetName());

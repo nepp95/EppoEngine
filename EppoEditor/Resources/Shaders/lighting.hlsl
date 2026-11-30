@@ -22,6 +22,7 @@ Texture2D<float> uAmbientOcclusion : register(t5, space0);
 StructuredBuffer<ExposureData> uExposure : register(t6, space0);
 Texture2D<float> uContactShadows : register(t7, space0);
 Texture2D uGBuffer4 : register(t8, space0);
+Texture2D uReflections : register(t9, space0); // screen-space reflections: rgb pre-exposed radiance, a confidence
 
 FullscreenVaryings VSMain(const uint vertexID : SV_VertexID)
 {
@@ -94,11 +95,12 @@ float4 PSMain(const FullscreenVaryings input) : SV_Target
     }
 
     // Indirect lighting
+    const float exposure = uExposure[0].Exposure;
     const float occlusion = min(surface.AmbientOcclusion, uAmbientOcclusion.Load(pixel));
-    const float3 indirect = EvaluateImageBasedLighting(uEnvironment, surface, occlusion);
+    const float4 reflection = uReflections.Load(pixel);
+    const float3 indirect = EvaluateImageBasedLighting(uEnvironment, surface, occlusion, float4(reflection.rgb / exposure, reflection.a));
 
     // Emission is authored display-relative (glTF has no emissive units), so it bypasses exposure.
-    const float exposure = uExposure[0].Exposure;
     const float3 color = (direct + indirect) * exposure + gbuffer.Emissive;
     return float4(min(color, HALF_MAX), 1.0);
 }

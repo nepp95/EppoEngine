@@ -108,6 +108,7 @@ void CSMain(const uint groupIndex : SV_GroupIndex)
     result.EV100 = ev100;
     result.Exposure = 1.0 / (1.2 * exp2(ev100));
     result.AverageLuminance = averageLuminance;
-    result.Padding = 0.0;
+    // The frame just rendered was exposed with the previous value; temporal passes rescale their history by the ratio.
+    result.PreviousExposure = previous.Exposure > 0.0 && !isinf(previous.Exposure) ? previous.Exposure : result.Exposure;
     uExposure[0] = result;
 }

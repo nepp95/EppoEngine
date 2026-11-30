@@ -215,6 +215,14 @@ namespace Eppo
         data["Scene"]["Shadows"]["ContactShadows"] = shadows.ContactShadows;
         data["Scene"]["Shadows"]["ContactShadowLength"] = shadows.ContactShadowLength;
 
+        data["Scene"]["AntiAliasing"]["Mode"] = static_cast<uint32_t>(m_SceneContext->GetAntiAliasingSettings().Mode);
+
+        const auto& reflections = m_SceneContext->GetReflectionSettings();
+        data["Scene"]["Reflections"]["Enabled"] = reflections.Enabled;
+        data["Scene"]["Reflections"]["MaxRoughness"] = reflections.MaxRoughness;
+        data["Scene"]["Reflections"]["Thickness"] = reflections.Thickness;
+        data["Scene"]["Reflections"]["Quality"] = static_cast<uint32_t>(reflections.Quality);
+
         auto entities = json::array();
 
         m_SceneContext->SortEntitiesByID();
@@ -374,6 +382,25 @@ namespace Eppo
 
             shadows.ContactShadows = shadowJson.value("ContactShadows", shadows.ContactShadows);
             shadows.ContactShadowLength = shadowJson.value("ContactShadowLength", shadows.ContactShadowLength);
+        }
+
+        if (data["Scene"].contains("AntiAliasing"))
+        {
+            auto& antiAliasing = m_SceneContext->GetAntiAliasingSettings();
+            const uint32_t mode = data["Scene"]["AntiAliasing"].value("Mode", static_cast<uint32_t>(antiAliasing.Mode));
+            antiAliasing.Mode = static_cast<AntiAliasingMode>(glm::min(mode, 1u));
+        }
+
+        if (data["Scene"].contains("Reflections"))
+        {
+            const auto& reflectionJson = data["Scene"]["Reflections"];
+            auto& reflections = m_SceneContext->GetReflectionSettings();
+
+            reflections.Enabled = reflectionJson.value("Enabled", reflections.Enabled);
+            reflections.MaxRoughness = reflectionJson.value("MaxRoughness", reflections.MaxRoughness);
+            reflections.Thickness = reflectionJson.value("Thickness", reflections.Thickness);
+            const uint32_t quality = reflectionJson.value("Quality", static_cast<uint32_t>(reflections.Quality));
+            reflections.Quality = static_cast<ReflectionQuality>(glm::min(quality, 3u));
         }
 
         auto& entities = data["Scene"]["Entities"];

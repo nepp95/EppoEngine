@@ -25,7 +25,10 @@ namespace Eppo
             "gtaoMain",
             "gtaoDenoise",
             "contactShadows",
+            "ssrHiZ",
+            "ssrTrace",
             "forward",
+            "taaResolve",
             "wireframe",
             // Image based lighting
             "iblDfgLut",

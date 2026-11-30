@@ -36,7 +36,7 @@ namespace Eppo
         float Exposure;
         float EV100;
         float AverageLuminance;
-        float Padding;
+        float PreviousExposure;
     };
 
     static constexpr uint32_t s_MaxPointLights = 16;

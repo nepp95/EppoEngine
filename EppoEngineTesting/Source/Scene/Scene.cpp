@@ -144,6 +144,40 @@ TEST(Scene, SceneSerializer_OcclusionAndShadowSettings_RoundTrip)
     EXPECT_NEAR(0.8f, copy->GetShadowSettings().ContactShadowLength, 1e-5f);
 }
 
+TEST(Scene, SceneSerializer_ReflectionAndAntiAliasingSettings_RoundTrip)
+{
+    const Ref<Scene> authoring = CreateRef<Scene>();
+    auto& reflections = authoring->GetReflectionSettings();
+    reflections.Enabled = false;
+    reflections.MaxRoughness = 0.35f;
+    reflections.Thickness = 0.4f;
+    reflections.Quality = ReflectionQuality::Low;
+    authoring->GetAntiAliasingSettings().Mode = AntiAliasingMode::None;
+
+    const Testing::TempDir dir;
+    const auto path = dir.File("reflection-settings.epscene");
+    EP_REQUIRE(SceneSerializer(authoring).Serialize(path));
+
+    const Ref<Scene> loaded = CreateRef<Scene>();
+    EP_REQUIRE(SceneSerializer(loaded).Deserialize(path));
+
+    const auto& loadedReflections = loaded->GetReflectionSettings();
+    EXPECT_FALSE(loadedReflections.Enabled);
+    EXPECT_NEAR(0.35f, loadedReflections.MaxRoughness, 1e-5f);
+    EXPECT_NEAR(0.4f, loadedReflections.Thickness, 1e-5f);
+    EXPECT_TRUE(loadedReflections.Quality == ReflectionQuality::Low);
+    EXPECT_TRUE(loaded->GetAntiAliasingSettings().Mode == AntiAliasingMode::None);
+
+    const Ref<Scene> copy = Scene::Copy(authoring);
+    EXPECT_NEAR(0.35f, copy->GetReflectionSettings().MaxRoughness, 1e-5f);
+    EXPECT_TRUE(copy->GetAntiAliasingSettings().Mode == AntiAliasingMode::None);
+
+    // Scenes saved before these settings existed get the defaults: TAA and reflections on.
+    const Ref<Scene> defaults = CreateRef<Scene>();
+    EXPECT_TRUE(defaults->GetAntiAliasingSettings().Mode == AntiAliasingMode::Temporal);
+    EXPECT_TRUE(defaults->GetReflectionSettings().Enabled);
+}
+
 TEST(Scene, SceneSerializer_LegacySsaoSettings_CarryRadiusAndIntensity)
 {
     const std::string scene = R"({
@@ -284,8 +318,8 @@ TEST(Scene, Scene_GetWorldRotation_ComposesHierarchyWithoutScale)
     child.GetComponent<TransformComponent>().Rotation.z = glm::radians(15.0f);
 
     const glm::vec3 direction = scene->GetWorldRotation(child) * glm::vec3(0.0f, -1.0f, 0.0f);
-    const glm::vec3 expected = glm::quat(parentTransform.Rotation) *
-        glm::quat(child.GetComponent<TransformComponent>().Rotation) * glm::vec3(0.0f, -1.0f, 0.0f);
+    const glm::vec3 expected =
+        glm::quat(parentTransform.Rotation) * glm::quat(child.GetComponent<TransformComponent>().Rotation) * glm::vec3(0.0f, -1.0f, 0.0f);
     CHECK_VEC3_CLOSE(expected, direction, 1e-5f);
 }
 

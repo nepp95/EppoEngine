@@ -9,9 +9,11 @@
 #include "Renderer/Features/EnvironmentRenderer.h"
 #include "Renderer/Features/ForwardRenderer.h"
 #include "Renderer/Features/PostProcessRenderer.h"
+#include "Renderer/Features/ReflectionRenderer.h"
 #include "Renderer/Features/SceneRenderContext.h"
 #include "Renderer/Features/SceneRenderData.h"
 #include "Renderer/Features/ShadowRenderer.h"
+#include "Renderer/Features/TemporalAntiAliasingRenderer.h"
 #include "Renderer/Mesh.h"
 #include "Renderer/RenderCommandBuffer.h"
 #include "Renderer/RenderPass.h"
@@ -104,7 +106,9 @@ namespace Eppo
         ScopedPtr<ShadowRenderer> m_ShadowRenderer;
         ScopedPtr<AmbientOcclusionRenderer> m_AmbientOcclusionRenderer;
         ScopedPtr<EnvironmentRenderer> m_EnvironmentRenderer;
+        ScopedPtr<ReflectionRenderer> m_ReflectionRenderer;
         ScopedPtr<ForwardRenderer> m_ForwardRenderer;
+        ScopedPtr<TemporalAntiAliasingRenderer> m_TemporalAntiAliasingRenderer;
         ScopedPtr<PostProcessRenderer> m_PostProcessRenderer;
 
         // Passes owned directly
