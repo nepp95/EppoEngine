@@ -161,7 +161,7 @@ TEST(Renderer, Shader_ShadowDepthReflectsMeshLayoutAndBindings)
     EP_REQUIRE(shadowDepth->HasPushConstants());
     EXPECT_EQ(3 * sizeof(uint32_t), shadowDepth->GetPushConstants().Size);
 
-    EXPECT_TRUE(HasResource(renderer->GetShader("geometry"), 0, 2, nvrhi::ResourceType::ConstantBuffer));
+    EXPECT_TRUE(HasResource(renderer->GetShader("geometry"), 0, 1, nvrhi::ResourceType::ConstantBuffer));
 }
 
 TEST(Renderer, Shader_TonemapReflectsTextureSamplerAndExposure)
@@ -179,6 +179,33 @@ TEST(Renderer, Shader_TonemapReflectsTextureSamplerAndExposure)
     EXPECT_TRUE(HasResource(shader, 0, 0, nvrhi::ResourceType::Sampler));
     EP_REQUIRE(shader->HasPushConstants());
     EXPECT_EQ(16u, shader->GetPushConstants().Size);
+}
+
+TEST(Renderer, Shader_ComputeKernelsReflectReadWriteBuffers)
+{
+    if (!Testing::AppHarness::IsAvailable())
+        return;
+
+    const auto& renderer = DeviceManager::Get()->GetRenderer();
+
+    const Ref<Shader>& histogram = renderer->GetShader("exposureHistogram");
+    EP_REQUIRE(histogram != nullptr);
+    EXPECT_TRUE(histogram->IsCompute());
+    EXPECT_TRUE(histogram->GetShaderHandle(nvrhi::ShaderType::Compute) != nullptr);
+    EXPECT_TRUE(histogram->GetShaderHandle(nvrhi::ShaderType::Vertex) == nullptr);
+    EXPECT_TRUE(HasResource(histogram, 0, 0, nvrhi::ResourceType::StructuredBuffer_SRV));
+    EXPECT_TRUE(HasResource(histogram, 0, 0, nvrhi::ResourceType::StructuredBuffer_UAV));
+
+    const Ref<Shader>& adapt = renderer->GetShader("exposureAdapt");
+    EP_REQUIRE(adapt != nullptr);
+    EXPECT_TRUE(adapt->IsCompute());
+    EXPECT_TRUE(HasResource(adapt, 0, 0, nvrhi::ResourceType::StructuredBuffer_UAV));
+    EXPECT_TRUE(HasResource(adapt, 0, 1, nvrhi::ResourceType::StructuredBuffer_UAV));
+    EP_REQUIRE(adapt->HasPushConstants());
+    EXPECT_EQ(13u * 4u, adapt->GetPushConstants().Size);
+
+    // Graphics shaders stay graphics.
+    EXPECT_TRUE(!renderer->GetShader("lighting")->IsCompute());
 }
 
 TEST(Renderer, Shader_WireframeReflectsSceneDepthTexture)

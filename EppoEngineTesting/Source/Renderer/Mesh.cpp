@@ -329,15 +329,68 @@ namespace
         EP_REQUIRE(FS::WriteText(path, source, true));
         return path;
     }
+
+    auto WriteExtensionMaterialMesh(const Testing::TempDir& tempDir) -> std::filesystem::path
+    {
+        const std::filesystem::path path = tempDir.File("ExtensionMaterials.gltf");
+        const std::string source = R"({
+            "asset": { "version": "2.0" },
+            "extensionsUsed": ["KHR_materials_ior", "KHR_materials_specular", "KHR_materials_clearcoat", "KHR_materials_emissive_strength"],
+            "scene": 0,
+            "scenes": [{ "nodes": [0] }],
+            "nodes": [{ "mesh": 0 }],
+            "meshes": [{
+                "name": "Extension Triangles",
+                "primitives": [
+                    { "attributes": { "POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2 }, "indices": 3, "material": 0 },
+                    { "attributes": { "POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2 }, "indices": 3, "material": 1 }
+                ]
+            }],
+            "materials": [
+                {
+                    "name": "Coated",
+                    "emissiveFactor": [1.0, 0.5, 0.25],
+                    "extensions": {
+                        "KHR_materials_ior": { "ior": 1.75 },
+                        "KHR_materials_specular": { "specularFactor": 0.4, "specularColorFactor": [1.0, 0.5, 0.25] },
+                        "KHR_materials_clearcoat": { "clearcoatFactor": 0.8, "clearcoatRoughnessFactor": 0.15 },
+                        "KHR_materials_emissive_strength": { "emissiveStrength": 6 }
+                    }
+                },
+                { "name": "Plain" }
+            ],
+            "buffers": [{
+                "byteLength": 102,
+                "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAABAAIA"
+            }],
+            "bufferViews": [
+                { "buffer": 0, "byteOffset": 0, "byteLength": 36 },
+                { "buffer": 0, "byteOffset": 36, "byteLength": 36 },
+                { "buffer": 0, "byteOffset": 72, "byteLength": 24 },
+                { "buffer": 0, "byteOffset": 96, "byteLength": 6 }
+            ],
+            "accessors": [
+                { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0] },
+                { "bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3" },
+                { "bufferView": 2, "componentType": 5126, "count": 3, "type": "VEC2" },
+                { "bufferView": 3, "componentType": 5123, "count": 3, "type": "SCALAR" }
+            ]
+        })";
+
+        EP_REQUIRE(FS::WriteText(path, source, true));
+        return path;
+    }
 }
 
 TEST(Renderer, Material_DefaultTextureHandlesProduceInvalidIndices)
 {
 	const Material material;
 
-	EXPECT_EQ(-1, material.GetDiffuseMapIndex());
-	EXPECT_EQ(-1, material.GetNormalMapIndex());
-	EXPECT_EQ(-1, material.GetRoughMetMapIndex());
+    for (const auto& texture : material.Textures)
+    {
+        EXPECT_EQ(-1, texture.GetImageIndex());
+        EXPECT_EQ(0u, texture.GetSamplerIndex());
+    }
 }
 
 TEST(Renderer, Material_SharedTextureHandleProducesSameGlobalIndex)
@@ -346,12 +399,12 @@ TEST(Renderer, Material_SharedTextureHandleProducesSameGlobalIndex)
 	handle->Index = 42;
 
 	Material first;
-	first.DiffuseMap = handle;
-	Material second;
-	second.DiffuseMap = handle;
+    first.GetTexture(MaterialTextureSlot::BaseColor).Image = handle;
+    Material second;
+    second.GetTexture(MaterialTextureSlot::BaseColor).Image = handle;
 
-	EXPECT_EQ(42, first.GetDiffuseMapIndex());
-	EXPECT_EQ(42, second.GetDiffuseMapIndex());
+    EXPECT_EQ(42, first.GetTexture(MaterialTextureSlot::BaseColor).GetImageIndex());
+    EXPECT_EQ(42, second.GetTexture(MaterialTextureSlot::BaseColor).GetImageIndex());
 }
 
 TEST(Renderer, Mesh_ImportedTangentsArePreserved)
@@ -444,7 +497,7 @@ TEST(Renderer, Mesh_EmbeddedImageLoadsAndAssignsMaterialHandle)
     EXPECT_EQ(2u, image->GetWidth());
     EXPECT_EQ(2u, image->GetHeight());
     EXPECT_TRUE(image->GetTexture() != nullptr);
-    EXPECT_NE(-1, mesh.GetMaterial(0)->GetDiffuseMapIndex());
+    EXPECT_NE(-1, mesh.GetMaterial(0)->GetTexture(MaterialTextureSlot::BaseColor).GetImageIndex());
 }
 
 TEST(Renderer, Mesh_GltfMaterial_ImportsAlphaModeCutoffAndDoubleSided)
@@ -473,4 +526,34 @@ TEST(Renderer, Mesh_GltfMaterial_ImportsAlphaModeCutoffAndDoubleSided)
     EXPECT_EQ(MaterialAlphaMode::Blend, blend->AlphaMode);
     EXPECT_NEAR(0.21f, blend->AlphaCutoff, 0.0001f);
     EXPECT_FALSE(blend->DoubleSided);
+}
+
+TEST(Renderer, Mesh_GltfMaterial_ImportsKhrMaterialExtensions)
+{
+    if (!Testing::AppHarness::IsAvailable())
+        return;
+
+    const Testing::TempDir tempDir;
+    const Mesh mesh(WriteExtensionMaterialMesh(tempDir).string());
+    EP_REQUIRE(mesh.IsValid());
+
+    const Ref<Material>& coated = mesh.GetMaterial(0);
+    EP_REQUIRE(coated != nullptr);
+    EXPECT_NEAR(1.75f, coated->Ior, 1e-5f);
+    EXPECT_NEAR(0.4f, coated->SpecularFactor, 1e-5f);
+    EXPECT_NEAR(0.5f, coated->SpecularColorFactor.g, 1e-5f);
+    EXPECT_NEAR(0.25f, coated->SpecularColorFactor.b, 1e-5f);
+    EXPECT_NEAR(0.8f, coated->ClearcoatFactor, 1e-5f);
+    EXPECT_NEAR(0.15f, coated->ClearcoatRoughnessFactor, 1e-5f);
+    EXPECT_NEAR(6.0f, coated->EmissiveStrength, 1e-5f); // integer JSON values are accepted too
+    EXPECT_NEAR(0.5f, coated->EmissiveFactor.g, 1e-5f);
+
+    // Without extensions the glTF defaults apply: IOR 1.5 (F0 = 0.04), full specular, no clearcoat.
+    const Ref<Material>& plain = mesh.GetMaterial(1);
+    EP_REQUIRE(plain != nullptr);
+    EXPECT_NEAR(1.5f, plain->Ior, 1e-5f);
+    EXPECT_NEAR(1.0f, plain->SpecularFactor, 1e-5f);
+    EXPECT_NEAR(0.0f, plain->ClearcoatFactor, 1e-5f);
+    EXPECT_NEAR(1.0f, plain->EmissiveStrength, 1e-5f);
+    EXPECT_NEAR(1.0f, plain->OcclusionStrength, 1e-5f);
 }

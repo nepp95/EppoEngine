@@ -1,178 +1,73 @@
+#include "Includes/lights.hlsli"
 #include "Includes/platform.hlsli"
+#include "Includes/scene.hlsli"
 
-struct Input
-{
-    float3 Position : POSITION0;
-    float3 Normal : NORMAL0;
-    float2 TexCoord : TEXCOORD0;
-    float4 Tangent : TANGENT0;
-    uint InstanceID : SV_InstanceID;
-};
+// Layered shadow depth pass. Directional cascades and point light cube faces are rendered in one instanced draw:
+// the instance index selects both the object instance and the target layer.
+
+static const uint SHADOW_TYPE_DIRECTIONAL = 0;
+static const uint SHADOW_TYPE_POINT = 1;
 
 struct PushConstants
 {
     uint DrawIndex;
-    uint ShadowType; // 0 directional, 1 point
-    uint ProjectionCount;
+    uint ShadowType;
+    uint ProjectionCount; // layers per object instance
 };
 PUSH_CONSTANTS
 ConstantBuffer<PushConstants> uPC : register(b0, space0);
 
-static const uint s_MaxPointLights = 16;
-static const uint s_CascadeCount = 4;
-static const uint s_PointShadowFaceCount = s_MaxPointLights * 6;
-struct Cascade
-{
-    float4x4 LightViewProjection;
-    float SplitDistance;
-    float WorldUnitsPerTexel;
-    float TransitionStart;
-    float Padding;
-};
-struct ShadowDepthData
-{
-    Cascade Cascades[s_CascadeCount];
-    uint ShadowMapIndex;
-    uint ShadowSamplerIndex;
-    float DepthBiasTexels;
-    float NormalBiasTexels;
-    float ShadowDistance;
-    uint3 Padding0;
-    float4x4 PointLightViewProjections[s_PointShadowFaceCount];
-    uint PointShadowMapIndex;
-    uint PointShadowSamplerIndex;
-    uint PointShadowLightCount;
-    uint Padding1;
-};
-ConstantBuffer<ShadowDepthData> uShadowDepth : register(b1, space0);
-
-struct DirectionalLight
-{
-    float4 Direction;
-    float4 Color;
-};
-
-struct Light
-{
-    float4 Position;
-    float4 Color;
-};
-
-struct LightData
-{
-    DirectionalLight DirLight;
-    Light Lights[s_MaxPointLights];
-    uint NumLights;
-    uint HasDirLight;
-};
+ConstantBuffer<ShadowData> uShadow : register(b1, space0);
 ConstantBuffer<LightData> uLights : register(b2, space0);
 
 StructuredBuffer<float4x4> uInstanceTransforms : register(t0, space0);
-
-struct DrawData
-{
-    float4x4 Transform;
-    uint InstanceOffset;
-    uint MaterialIndex;
-    uint2 Padding;
-};
 StructuredBuffer<DrawData> uDrawData : register(t1, space0);
-
-struct MaterialData
-{
-    int DiffuseMapIndex;
-    int NormalMapIndex;
-    int RoughMetMapIndex;
-    int AOMapIndex;
-    int EmissiveMapIndex;
-    uint DiffuseSamplerIndex;
-    uint NormalSamplerIndex;
-    uint RoughMetSamplerIndex;
-    uint AOSamplerIndex;
-    uint EmissiveSamplerIndex;
-    uint2 Padding0;
-    float4 BaseColor;
-    float3 EmissiveFactor;
-    float Metallic;
-    float Roughness;
-    float NormalScale;
-    float AlphaCutoff;
-    uint Flags;
-};
 StructuredBuffer<MaterialData> uMaterialData : register(t2, space0);
 
 struct Varyings
 {
     float4 Position : SV_Position;
-    float3 Normal : NORMAL0;
     float2 TexCoord : TEXCOORD0;
-    float4 Tangent : TANGENT0;
     float3 WorldPosition : POSITION0;
     uint Layer : SV_RenderTargetArrayIndex;
+    // Unused by the pixel stage, but they keep every vertex attribute in the reflected input layout. Input layouts
+    // are built from reflection, so a stripped attribute would shift the offsets and stride of the ones after it.
+    float3 Normal : NORMAL0;
+    float4 Tangent : TANGENT0;
 };
 
-Varyings VSMain(Input input)
+Varyings VSMain(const MeshVertex input)
 {
-    Varyings output;
-
     const DrawData draw = uDrawData[uPC.DrawIndex];
-    
-    if (uPC.ShadowType == 0u)
-    {
-        const uint cascade = input.InstanceID % s_CascadeCount;
-        const uint objectInstance = input.InstanceID / s_CascadeCount;
+    const uint layer = input.InstanceID % uPC.ProjectionCount;
+    const uint objectInstance = input.InstanceID / uPC.ProjectionCount;
 
-        const float4x4 instanceTransform = uInstanceTransforms[draw.InstanceOffset + objectInstance];
-        const float4x4 worldTransform = mul(instanceTransform, draw.Transform);
-        const float4 worldPosition = mul(worldTransform, float4(input.Position, 1.0));
-        
-        output.Position = mul(uShadowDepth.Cascades[cascade].LightViewProjection, worldPosition);
-        output.WorldPosition = worldPosition.xyz;
-        output.Layer = cascade;
-    } else
-    {
-        const uint pointFace = input.InstanceID % uPC.ProjectionCount;
-        const uint objectInstance = input.InstanceID / uPC.ProjectionCount;
-        const float4x4 instanceTransform = uInstanceTransforms[draw.InstanceOffset + objectInstance];
-        const float4x4 worldTransform = mul(instanceTransform, draw.Transform);
-        const float4 worldPosition = mul(worldTransform, float4(input.Position, 1.0));
-        
-        output.Position = mul(uShadowDepth.PointLightViewProjections[pointFace], worldPosition);
-        output.WorldPosition = worldPosition.xyz;
-        output.Layer = pointFace;
-    }
-    
-    output.Normal = input.Normal;
+    const float4x4 worldTransform = mul(uInstanceTransforms[draw.InstanceOffset + objectInstance], draw.Transform);
+    const float4 worldPosition = mul(worldTransform, float4(input.Position, 1.0));
+
+    const float4x4 lightViewProjection = uPC.ShadowType == SHADOW_TYPE_DIRECTIONAL ? uShadow.Cascades[layer].LightViewProjection
+                                                                                   : uShadow.PointLightViewProjections[layer];
+
+    Varyings output;
+    output.Position = mul(lightViewProjection, worldPosition);
     output.TexCoord = input.TexCoord;
+    output.WorldPosition = worldPosition.xyz;
+    output.Layer = layer;
+    output.Normal = input.Normal;
     output.Tangent = input.Tangent;
-
     return output;
 }
 
-float PSMain(Varyings input) : SV_Depth
+float PSMain(const Varyings input) : SV_Depth
 {
-    const DrawData draw = uDrawData[uPC.DrawIndex];
-    const MaterialData material = uMaterialData[draw.MaterialIndex];
-    const uint alphaMode = material.Flags & 0x3u;
-    
-    if (alphaMode == 1u)
-    {
-        float alpha = material.BaseColor.a;
-    
-        if (material.DiffuseMapIndex > -1)
-        {
-            Texture2D diffuseMap = ResourceDescriptorHeap[NonUniformResourceIndex(material.DiffuseMapIndex)];
-            SamplerState diffuseSampler = SamplerDescriptorHeap[NonUniformResourceIndex(material.DiffuseSamplerIndex)];
-            alpha *= diffuseMap.Sample(diffuseSampler, input.TexCoord).a;
-        }
-    
-        clip(alpha - material.AlphaCutoff);
-    }
-    
-    if (uPC.ShadowType == 0u)
+    const MaterialData material = uMaterialData[uDrawData[uPC.DrawIndex].MaterialIndex];
+    if ((material.Flags & MATERIAL_ALPHA_MODE_MASK) == MATERIAL_ALPHA_MODE_CUTOFF)
+        clip(SampleMaterialAlpha(material, input.TexCoord) - material.AlphaCutoff);
+
+    if (uPC.ShadowType == SHADOW_TYPE_DIRECTIONAL)
         return input.Position.z;
-    
-    const uint lightIndex = input.Layer / 6u;
-    const Light light = uLights.Lights[lightIndex];
+
+    // Point shadows store linear distance to the light, normalized by its range.
+    const PointLight light = uLights.PointLights[input.Layer / 6u];
     return distance(input.WorldPosition, light.Position.xyz) / light.Position.w;
 }

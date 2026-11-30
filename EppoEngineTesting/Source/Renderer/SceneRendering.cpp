@@ -16,6 +16,7 @@
 #include "Scene/Entity.h"
 
 #include <GLFW/glfw3.h>
+#include <glm/gtc/constants.hpp>
 #include <spdlog/sinks/base_sink.h>
 
 #include <atomic>
@@ -93,6 +94,19 @@ namespace
     private:
         Ref<Project> m_Previous;
     };
+
+    // These scenarios assert on absolute pixel values. A fixed camera keeps them independent of automatic exposure:
+    // at EV100 15 a light of `x * s_LightScale` lux (or cd/m2) maps to the HDR value x, and the fitted ACES curve keeps
+    // the response close to linear around mid-grey.
+    constexpr float s_LightScale = 1.2f * 32768.0f;
+    constexpr float s_PointLightScale = s_LightScale * 4.0f * glm::pi<float>(); // to lumens
+
+    auto UseCalibratedCamera(const Ref<Scene>& scene) -> void
+    {
+        scene->GetExposureSettings().Mode = ExposureMode::Manual;
+        scene->GetExposureSettings().EV100 = 15.0f;
+        scene->GetTonemapSettings().Operator = Tonemapper::Aces;
+    }
 
     // Uniform equirectangular RADIANCE HDR: every RGBE pixel decodes to (2.0, 1.0, 0.5) linear.
     // 4x2 stays under stb's RLE threshold, so it is read as a flat scanline.
@@ -326,7 +340,7 @@ namespace
         environment.ZenithColor = glm::vec3(0.0f);
         environment.HorizonColor = glm::vec3(0.0f);
         environment.GroundColor = glm::vec3(0.0f);
-        environment.AmbientIntensity = 0.0f;
+        environment.Intensity = 0.0f;
 
         const auto& assetManager = Project::GetActive()->GetAssetManager();
         const Ref<Mesh> mesh = assetManager->GetOrLoadAsset<Mesh>(static_cast<uint64_t>(MeshPrimitiveType::Cube));
@@ -349,11 +363,10 @@ TEST(Renderer, SceneRenderer_BloomIntensityRaisesNeighbourLuminance)
 
     PrimitiveProjectFixture project;
     const Ref<Scene> scene = ctx.GetScene();
+    UseCalibratedCamera(scene);
     ConfigureBloomScene(scene);
 
     auto& bloom = scene->GetBloomSettings();
-    bloom.Threshold = 0.5f;
-    bloom.Knee = 0.25f;
     bloom.Intensity = 0.0f;
     bloom.Radius = 1.0f;
 
@@ -384,7 +397,7 @@ TEST(Renderer, SceneRenderer_BloomIntensityRaisesNeighbourLuminance)
     const Rgba8Readback enabled = ReadRgba8(sceneRenderer->GetFinalImage());
 
     const glm::ivec2 neighbour = ProjectToPixel(camera, glm::vec3(0.5f, 0.0f, 0.0f), width, height);
-    EXPECT_TRUE(AverageLuminance(enabled, neighbour) > AverageLuminance(disabled, neighbour) + 0.02f);
+    EXPECT_GT(AverageLuminance(enabled, neighbour), AverageLuminance(disabled, neighbour) + 0.02f);
 }
 
 TEST(Renderer, SceneRenderer_BloomRadiusWidensHalo)
@@ -395,11 +408,10 @@ TEST(Renderer, SceneRenderer_BloomRadiusWidensHalo)
 
     PrimitiveProjectFixture project;
     const Ref<Scene> scene = ctx.GetScene();
+    UseCalibratedCamera(scene);
     ConfigureBloomScene(scene);
 
     auto& bloom = scene->GetBloomSettings();
-    bloom.Threshold = 0.5f;
-    bloom.Knee = 0.25f;
     bloom.Intensity = 0.55f;
     bloom.Radius = 0.0f;
 
@@ -429,8 +441,10 @@ TEST(Renderer, SceneRenderer_BloomRadiusWidensHalo)
     );
     const Rgba8Readback wide = ReadRgba8(sceneRenderer->GetFinalImage());
 
-    const glm::ivec2 farNeighbour = ProjectToPixel(camera, glm::vec3(1.1f, 0.0f, 0.0f), width, height);
-    EXPECT_TRUE(AverageLuminance(wide, farNeighbour) > AverageLuminance(narrow, farNeighbour) + 0.04f);
+    // Bloom is energy conserving (normalized over the pyramid), so a wider radius moves light outward rather than
+    // adding it: compare the relative falloff well outside the emitter.
+    const glm::ivec2 farNeighbour = ProjectToPixel(camera, glm::vec3(1.6f, 0.0f, 0.0f), width, height);
+    EXPECT_GT(AverageLuminance(wide, farNeighbour), AverageLuminance(narrow, farNeighbour) * 1.25f);
 }
 
 TEST(Renderer, SceneRenderer_PointLightAndGradientSky_RendersWithoutError)
@@ -440,14 +454,15 @@ TEST(Renderer, SceneRenderer_PointLightAndGradientSky_RendersWithoutError)
         return;
 
     const Ref<Scene> scene = ctx.GetScene();
+    UseCalibratedCamera(scene);
 
     Entity lamp = scene->CreateEntity("Lamp");
     lamp.GetComponent<TransformComponent>().Translation = { 2.0f, 3.0f, 2.0f };
     auto& light = lamp.AddComponent<PointLightComponent>();
     light.Color = { 1.0f, 0.8f, 0.6f };
-    light.Intensity = 15.0f;
+    light.Intensity = 15.0f * s_PointLightScale;
 
-    scene->GetEnvironmentSettings().AmbientIntensity = 0.75f;
+    scene->GetEnvironmentSettings().Intensity = 0.75f * s_LightScale;
 
     const Ref<SceneRenderer> sceneRenderer = CreateRef<SceneRenderer>(scene, SceneRendererSpecification{ .Width = 256u, .Height = 256u });
     const EditorCamera camera(glm::vec3(0.0f, 2.0f, 6.0f), 0.0f, 0.0f);
@@ -472,6 +487,7 @@ TEST(Renderer, SceneRenderer_DeferredSkyDepthBindingSurvivesResize)
         return;
 
     const Ref<Scene> scene = ctx.GetScene();
+    UseCalibratedCamera(scene);
     const auto sink = std::make_shared<ErrorCountingSink>();
     Log::AddSink(sink);
     constexpr uint32_t initialWidth = 64u;
@@ -516,6 +532,7 @@ TEST(Renderer, SceneRenderer_HdrSceneTonemapsBeforeDepthAwareWireframes)
         return;
 
     const Ref<Scene> scene = ctx.GetScene();
+    UseCalibratedCamera(scene);
     const Ref<SceneRenderer> sceneRenderer = CreateRef<SceneRenderer>(scene, SceneRendererSpecification{ .Width = 64u, .Height = 64u });
     Entity overlay = scene->CreateEntity("Depth-aware wireframe");
     overlay.AddComponent<BoxColliderComponent>();
@@ -556,10 +573,11 @@ TEST(Renderer, SceneRenderer_DirectionalShadowDarkensReceiverAndSurvivesResize)
 
     PrimitiveProjectFixture project;
     const Ref<Scene> scene = ctx.GetScene();
+    UseCalibratedCamera(scene);
     scene->GetEnvironmentSettings().ZenithColor = glm::vec3(0.0f);
     scene->GetEnvironmentSettings().HorizonColor = glm::vec3(0.0f);
     scene->GetEnvironmentSettings().GroundColor = glm::vec3(0.0f);
-    scene->GetEnvironmentSettings().AmbientIntensity = 0.0f;
+    scene->GetEnvironmentSettings().Intensity = 0.0f * s_LightScale;
 
     Entity receiver = scene->CreateEntity("Shadow receiver");
     receiver.AddComponent<MeshComponent>().MeshHandle = static_cast<uint64_t>(MeshPrimitiveType::Cube);
@@ -573,7 +591,7 @@ TEST(Renderer, SceneRenderer_DirectionalShadowDarkensReceiverAndSurvivesResize)
 
     Entity sun = scene->CreateEntity("Sun");
     auto& directionalLight = sun.AddComponent<DirectionalLightComponent>();
-    directionalLight.Intensity = 8.0f;
+    directionalLight.Intensity = 8.0f * s_LightScale;
     sun.GetComponent<TransformComponent>().Rotation.z = glm::radians(30.0f);
     sun.GetComponent<TransformComponent>().Scale = glm::vec3(2.0f, 0.0f, -3.0f);
 
@@ -626,11 +644,12 @@ TEST(Renderer, SceneRenderer_AlphaMaskMatchesGeometryAndDirectionalShadow)
 
     PrimitiveProjectFixture project;
     const Ref<Scene> scene = ctx.GetScene();
+    UseCalibratedCamera(scene);
     auto& environment = scene->GetEnvironmentSettings();
     environment.ZenithColor = glm::vec3(0.0f);
     environment.HorizonColor = glm::vec3(0.0f);
     environment.GroundColor = glm::vec3(0.0f);
-    environment.AmbientIntensity = 0.0f;
+    environment.Intensity = 0.0f;
     scene->GetSsaoSettings().Intensity = 0.0f;
     scene->GetBloomSettings().Intensity = 0.0f;
 
@@ -655,7 +674,7 @@ TEST(Renderer, SceneRenderer_AlphaMaskMatchesGeometryAndDirectionalShadow)
     caster.GetComponent<TransformComponent>().Scale = glm::vec3(0.75f);
 
     Entity sun = scene->CreateEntity("Sun");
-    sun.AddComponent<DirectionalLightComponent>().Intensity = 8.0f;
+    sun.AddComponent<DirectionalLightComponent>().Intensity = 8.0f * s_LightScale;
     sun.GetComponent<TransformComponent>().Rotation.z = glm::radians(30.0f);
 
     constexpr uint32_t size = 256u;
@@ -707,11 +726,12 @@ TEST(Renderer, SceneRenderer_DoubleSidedMaterialRendersFromBothSides)
     EP_REQUIRE(material != nullptr);
 
     const Ref<Scene> scene = ctx.GetScene();
+    UseCalibratedCamera(scene);
     auto& environment = scene->GetEnvironmentSettings();
     environment.ZenithColor = glm::vec3(0.0f);
     environment.HorizonColor = glm::vec3(0.0f);
     environment.GroundColor = glm::vec3(0.0f);
-    environment.AmbientIntensity = 0.0f;
+    environment.Intensity = 0.0f;
     scene->GetSsaoSettings().Intensity = 0.0f;
     scene->GetBloomSettings().Intensity = 0.0f;
 
@@ -762,11 +782,12 @@ TEST(Renderer, SceneRenderer_DirectionalShadowIncludesOffFrustumCasterInOuterCas
 
     PrimitiveProjectFixture project;
     const Ref<Scene> scene = ctx.GetScene();
+    UseCalibratedCamera(scene);
     auto& environment = scene->GetEnvironmentSettings();
     environment.ZenithColor = glm::vec3(0.0f);
     environment.HorizonColor = glm::vec3(0.0f);
     environment.GroundColor = glm::vec3(0.0f);
-    environment.AmbientIntensity = 0.0f;
+    environment.Intensity = 0.0f;
     scene->GetSsaoSettings().Intensity = 0.0f;
     scene->GetBloomSettings().Intensity = 0.0f;
 
@@ -781,7 +802,7 @@ TEST(Renderer, SceneRenderer_DirectionalShadowIncludesOffFrustumCasterInOuterCas
     caster.GetComponent<TransformComponent>().Scale = glm::vec3(0.75f);
 
     Entity sun = scene->CreateEntity("Sun");
-    sun.AddComponent<DirectionalLightComponent>().Intensity = 8.0f;
+    sun.AddComponent<DirectionalLightComponent>().Intensity = 8.0f * s_LightScale;
     sun.GetComponent<TransformComponent>().Rotation.x = glm::radians(60.0f);
 
     constexpr uint32_t size = 256u;
@@ -821,10 +842,11 @@ TEST(Renderer, SceneRenderer_DebugDirectionalLightArrowFollowsTransformRotation)
 
     PrimitiveProjectFixture project;
     const Ref<Scene> scene = ctx.GetScene();
+    UseCalibratedCamera(scene);
     scene->GetEnvironmentSettings().ZenithColor = glm::vec3(0.0f);
     scene->GetEnvironmentSettings().HorizonColor = glm::vec3(0.0f);
     scene->GetEnvironmentSettings().GroundColor = glm::vec3(0.0f);
-    scene->GetEnvironmentSettings().AmbientIntensity = 0.0f;
+    scene->GetEnvironmentSettings().Intensity = 0.0f * s_LightScale;
 
     Entity sun = scene->CreateEntity("Sun");
     sun.AddComponent<DirectionalLightComponent>().Intensity = 0.0f;
@@ -891,8 +913,9 @@ TEST(Renderer, SceneRenderer_SkyboxEnvironment_BakesIblAndRendersCleanly)
     EP_REQUIRE(assetManager->CreateAsset(hdrPath, asset));
 
     const Ref<Scene> scene = ctx.GetScene();
+    UseCalibratedCamera(scene);
     scene->GetEnvironmentSettings().SkyboxHandle = AssetHandle(800);
-    scene->GetEnvironmentSettings().AmbientIntensity = 0.25f;
+    scene->GetEnvironmentSettings().Intensity = 0.25f * s_LightScale;
     scene->GetBloomSettings().Intensity = 0.0f;
 
     // A mesh so the geometry pass samples the baked irradiance/prefilter/LUT too.
@@ -952,6 +975,7 @@ TEST(Renderer, SceneRenderer_EquirectangularSkyMapsTopToPositiveY)
     EP_REQUIRE(assetManager->CreateAsset(hdrPath, asset));
 
     const Ref<Scene> scene = ctx.GetScene();
+    UseCalibratedCamera(scene);
     scene->GetEnvironmentSettings().SkyboxHandle = AssetHandle(801);
     scene->GetBloomSettings().Intensity = 0.0f;
 
@@ -1027,6 +1051,7 @@ TEST(Renderer, SceneRenderer_RoughIblSuppressesHighFrequencyFireflies)
     EP_REQUIRE(assetManager->CreateAsset(hdrPath, asset));
 
     const Ref<Scene> scene = ctx.GetScene();
+    UseCalibratedCamera(scene);
     scene->GetEnvironmentSettings().SkyboxHandle = AssetHandle(802);
     scene->GetBloomSettings().Intensity = 0.0f;
 
@@ -1101,6 +1126,7 @@ TEST(Renderer, Renderer_CompositeToSwapchain_SurvivesImageCyclingAndResize)
 
     Application* app = Testing::AppHarness::Get();
     const Ref<Scene> scene = ctx.GetScene();
+    UseCalibratedCamera(scene);
     const Ref<SceneRenderer> sceneRenderer = CreateRef<SceneRenderer>(scene, SceneRendererSpecification{ .Width = 256u, .Height = 256u });
     const EditorCamera camera(glm::vec3(0.0f, 2.0f, 6.0f), 0.0f, 0.0f);
     const uint32_t imageCount = app->GetDeviceManager()->GetBackBufferCount();

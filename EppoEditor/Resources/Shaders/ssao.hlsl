@@ -1,16 +1,7 @@
+#include "Includes/common.hlsli"
 #include "Includes/fullscreen.hlsli"
 
-struct Camera
-{
-    float4x4 View;
-    float4x4 Projection;
-    float4x4 ViewProjection;
-    float4x4 InverseViewProjection;
-    float4 Position;
-    float NearClip;
-    float FarClip;
-};
-ConstantBuffer<Camera> uCamera : register(b1, space0);
+ConstantBuffer<FrameData> uCamera : register(b1, space0);
 
 static const uint s_KernelSize = 32;
 struct Ssao
@@ -25,7 +16,7 @@ Texture2D uDepth : register(t0, space0);
 Texture2D uNormal : register(t1, space0);
 SamplerState uSampler : register(s0, space0);
 
-float3 ReconstructViewPosition(float2 uv, float depth)
+float3 ReconstructSsaoViewPosition(float2 uv, float depth)
 {
     const float2 ndcXY = uv * float2(2.0, -2.0) + float2(-1.0, 1.0);
     float4 world = mul(uCamera.InverseViewProjection, float4(ndcXY, depth, 1.0));
@@ -44,8 +35,8 @@ float PSMain(FullscreenVaryings input) : SV_Target
     if (depth >= 1.0)
         return 1.0;
 
-    const float3 viewPos = ReconstructViewPosition(input.TexCoord, depth);
-    const float3 worldNormal = normalize(uNormal.SampleLevel(uSampler, input.TexCoord, 0).xyz * 2.0 - 1.0);
+    const float3 viewPos = ReconstructSsaoViewPosition(input.TexCoord, depth);
+    const float3 worldNormal = DecodeNormal(uNormal.SampleLevel(uSampler, input.TexCoord, 0).xy);
     const float3 normal = normalize(mul((float3x3) uCamera.View, worldNormal));
 
     // Stable per pixel rotation from integer pixel coords (interleaved gradient hash)
@@ -81,7 +72,7 @@ float PSMain(FullscreenVaryings input) : SV_Target
             continue;
         validSamples += 1.0;
 
-        const float sceneDepth = -ReconstructViewPosition(sampleUv, sampleDepth).z;
+        const float sceneDepth = -ReconstructSsaoViewPosition(sampleUv, sampleDepth).z;
         const float kernelDepth = -samplePos.z;
         const float originDepth = -viewPos.z;
 
@@ -91,5 +82,6 @@ float PSMain(FullscreenVaryings input) : SV_Target
     }
 
     float ao = 1.0 - occlusion / max(validSamples, 1.0);
-    return pow(saturate(ao), max(uSsao.Params.z, 0.01));
+    // Intensity fades the effect in; the lighting pass applies the result to indirect light as-is.
+    return lerp(1.0, pow(saturate(ao), max(uSsao.Params.z, 0.01)), saturate(uSsao.Params.w));
 }

@@ -12,6 +12,53 @@ namespace Eppo
 {
     static std::vector<std::string> s_RelationshipRepairNotices;
 
+    namespace
+    {
+        // Version 2 moved lighting to photometric units (lux, lumens, EV100 exposure). See MigrateLegacyLighting.
+        constexpr uint32_t s_SceneVersion = 2;
+
+        // Version 1 scenes were exposed with a plain multiplier. Scaling every light by the saturation luminance of a
+        // camera at EV100 15 and exposing at EV100 15 reproduces the old image brightness in physical units.
+        constexpr float s_LegacyLightScale = 1.2f * 32768.0f;
+        constexpr float s_LegacyEV100 = 15.0f;
+
+        auto ExposureModeToString(const ExposureMode mode) -> std::string_view
+        {
+            return mode == ExposureMode::Manual ? "Manual" : "Automatic";
+        }
+
+        auto ExposureModeFromString(const std::string_view mode) -> ExposureMode
+        {
+            return mode == "Manual" ? ExposureMode::Manual : ExposureMode::Automatic;
+        }
+
+        auto TonemapperToString(const Tonemapper tonemapper) -> std::string_view
+        {
+            switch (tonemapper)
+            {
+                case Tonemapper::AgXPunchy:
+                    return "AgXPunchy";
+                case Tonemapper::PbrNeutral:
+                    return "PbrNeutral";
+                case Tonemapper::Aces:
+                    return "Aces";
+                default:
+                    return "AgX";
+            }
+        }
+
+        auto TonemapperFromString(const std::string_view tonemapper) -> Tonemapper
+        {
+            if (tonemapper == "AgXPunchy")
+                return Tonemapper::AgXPunchy;
+            if (tonemapper == "PbrNeutral")
+                return Tonemapper::PbrNeutral;
+            if (tonemapper == "Aces")
+                return Tonemapper::Aces;
+            return Tonemapper::AgX;
+        }
+    }
+
     namespace Utils
     {
         // Serializes a single script field value to JSON as its natural type.
@@ -131,17 +178,28 @@ namespace Eppo
         data["Scene"]["Name"] = sceneName;
         data["Scene"]["Handle"] = m_SceneContext->Handle;
 
+        data["Scene"]["Version"] = s_SceneVersion;
+
         const auto& env = m_SceneContext->GetEnvironmentSettings();
         data["Scene"]["Environment"]["SkyboxHandle"] = env.SkyboxHandle;
         data["Scene"]["Environment"]["ZenithColor"] = env.ZenithColor;
         data["Scene"]["Environment"]["HorizonColor"] = env.HorizonColor;
         data["Scene"]["Environment"]["GroundColor"] = env.GroundColor;
-        data["Scene"]["Environment"]["AmbientIntensity"] = env.AmbientIntensity;
-        data["Scene"]["Environment"]["Exposure"] = env.Exposure;
+        data["Scene"]["Environment"]["Intensity"] = env.Intensity;
+        data["Scene"]["Environment"]["ClampSkyboxSun"] = env.ClampSkyboxSun;
+
+        const auto& exposure = m_SceneContext->GetExposureSettings();
+        data["Scene"]["Exposure"]["Mode"] = ExposureModeToString(exposure.Mode);
+        data["Scene"]["Exposure"]["EV100"] = exposure.EV100;
+        data["Scene"]["Exposure"]["Compensation"] = exposure.Compensation;
+        data["Scene"]["Exposure"]["MinEV100"] = exposure.MinEV100;
+        data["Scene"]["Exposure"]["MaxEV100"] = exposure.MaxEV100;
+        data["Scene"]["Exposure"]["AdaptationSpeedUp"] = exposure.AdaptationSpeedUp;
+        data["Scene"]["Exposure"]["AdaptationSpeedDown"] = exposure.AdaptationSpeedDown;
+
+        data["Scene"]["Tonemap"]["Operator"] = TonemapperToString(m_SceneContext->GetTonemapSettings().Operator);
 
         const auto& bloom = m_SceneContext->GetBloomSettings();
-        data["Scene"]["Bloom"]["Threshold"] = bloom.Threshold;
-        data["Scene"]["Bloom"]["Knee"] = bloom.Knee;
         data["Scene"]["Bloom"]["Intensity"] = bloom.Intensity;
         data["Scene"]["Bloom"]["Radius"] = bloom.Radius;
 
@@ -221,39 +279,67 @@ namespace Eppo
         const auto sceneName = data["Scene"]["Name"].get<std::string>();
         Log::Info("Deserializing scene '{}'", sceneName);
 
-        // Environment is optional: scenes saved before it existed keep the defaults.
+        const uint32_t version = data["Scene"].value("Version", 1u);
+        if (version > s_SceneVersion)
+            Log::Warn("Scene '{}' was saved by a newer version ({}) of the engine; loading what is understood.", sceneName, version);
+
+        // Every settings block is optional: scenes saved before it existed keep the defaults.
         if (data["Scene"].contains("Environment"))
         {
             const auto& envJson = data["Scene"]["Environment"];
             auto& env = m_SceneContext->GetEnvironmentSettings();
 
-            if (envJson.contains("SkyboxHandle"))
-                env.SkyboxHandle = envJson["SkyboxHandle"].get<AssetHandle>();
-            if (envJson.contains("ZenithColor"))
-                env.ZenithColor = envJson["ZenithColor"].get<glm::vec3>();
-            if (envJson.contains("HorizonColor"))
-                env.HorizonColor = envJson["HorizonColor"].get<glm::vec3>();
-            if (envJson.contains("GroundColor"))
-                env.GroundColor = envJson["GroundColor"].get<glm::vec3>();
-            if (envJson.contains("AmbientIntensity"))
-                env.AmbientIntensity = envJson["AmbientIntensity"].get<float>();
-            if (envJson.contains("Exposure"))
-                env.Exposure = envJson["Exposure"].get<float>();
+            env.SkyboxHandle = envJson.value("SkyboxHandle", env.SkyboxHandle);
+            env.ZenithColor = envJson.value("ZenithColor", env.ZenithColor);
+            env.HorizonColor = envJson.value("HorizonColor", env.HorizonColor);
+            env.GroundColor = envJson.value("GroundColor", env.GroundColor);
+            env.Intensity = envJson.value("Intensity", env.Intensity);
+            env.ClampSkyboxSun = envJson.value("ClampSkyboxSun", env.ClampSkyboxSun);
         }
 
-        if (data["Scene"].contains("Bloom"))
+        if (data["Scene"].contains("Exposure"))
+        {
+            const auto& exposureJson = data["Scene"]["Exposure"];
+            auto& exposure = m_SceneContext->GetExposureSettings();
+
+            exposure.Mode = ExposureModeFromString(exposureJson.value("Mode", std::string(ExposureModeToString(exposure.Mode))));
+            exposure.EV100 = exposureJson.value("EV100", exposure.EV100);
+            exposure.Compensation = exposureJson.value("Compensation", exposure.Compensation);
+            exposure.MinEV100 = exposureJson.value("MinEV100", exposure.MinEV100);
+            exposure.MaxEV100 = exposureJson.value("MaxEV100", exposure.MaxEV100);
+            exposure.AdaptationSpeedUp = exposureJson.value("AdaptationSpeedUp", exposure.AdaptationSpeedUp);
+            exposure.AdaptationSpeedDown = exposureJson.value("AdaptationSpeedDown", exposure.AdaptationSpeedDown);
+        }
+
+        if (data["Scene"].contains("Tonemap"))
+        {
+            auto& tonemap = m_SceneContext->GetTonemapSettings();
+            tonemap.Operator =
+                TonemapperFromString(data["Scene"]["Tonemap"].value("Operator", std::string(TonemapperToString(tonemap.Operator))));
+        }
+
+        // Version 1 bloom used a brightness threshold; the energy-conserving bloom starts from its defaults instead.
+        if (data["Scene"].contains("Bloom") && version >= 2)
         {
             const auto& bloomJson = data["Scene"]["Bloom"];
             auto& bloom = m_SceneContext->GetBloomSettings();
 
-            if (bloomJson.contains("Threshold"))
-                bloom.Threshold = bloomJson["Threshold"].get<float>();
-            if (bloomJson.contains("Knee"))
-                bloom.Knee = bloomJson["Knee"].get<float>();
-            if (bloomJson.contains("Intensity"))
-                bloom.Intensity = bloomJson["Intensity"].get<float>();
-            if (bloomJson.contains("Radius"))
-                bloom.Radius = bloomJson["Radius"].get<float>();
+            bloom.Intensity = bloomJson.value("Intensity", bloom.Intensity);
+            bloom.Radius = bloomJson.value("Radius", bloom.Radius);
+        }
+
+        // Version 1 lit scenes in unitless intensities with a linear exposure multiplier. Keep their brightness by
+        // expressing the same light in physical units under an equivalent manual exposure (lights follow below).
+        if (version < 2)
+        {
+            const auto& envJson = data["Scene"].contains("Environment") ? data["Scene"]["Environment"] : json::object();
+            const float legacyExposure = glm::max(envJson.value("Exposure", 1.0f), 1e-4f);
+
+            m_SceneContext->GetEnvironmentSettings().Intensity = envJson.value("AmbientIntensity", 1.0f) * s_LegacyLightScale;
+
+            auto& exposure = m_SceneContext->GetExposureSettings();
+            exposure.Mode = ExposureMode::Manual;
+            exposure.EV100 = s_LegacyEV100 - glm::log2(legacyExposure);
         }
 
         if (data["Scene"].contains("Ssao"))
@@ -344,6 +430,10 @@ namespace Eppo
                 auto& nc = newEntity.AddComponent<DirectionalLightComponent>();
                 nc.Color = c.value("Color", nc.Color);
                 nc.Intensity = c.value("Intensity", nc.Intensity);
+
+                // Unitless intensity -> lux
+                if (version < 2)
+                    nc.Intensity = c.value("Intensity", 1.0f) * s_LegacyLightScale;
             }
 
             if (entity.contains("PointLightComponent"))
@@ -353,6 +443,10 @@ namespace Eppo
                 nc.Color = c.value("Color", nc.Color);
                 nc.Intensity = c.value("Intensity", nc.Intensity);
                 nc.Range = c.value("Range", nc.Range);
+
+                // Unitless intensity was applied like candela; store it as luminous power (lm = cd * 4pi).
+                if (version < 2)
+                    nc.Intensity = c.value("Intensity", 10.0f) * s_LegacyLightScale * 4.0f * glm::pi<float>();
             }
 
             if (entity.contains("ScriptComponent"))

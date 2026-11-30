@@ -15,6 +15,7 @@ skill too.
 - [Adding a script internal call](adding-a-script-internal-call.md)
 - [Adding an event type](adding-an-event-type.md)
 - [Adding a collider shape](adding-a-collider-shape.md)
+- [Rendering pipeline](rendering-pipeline.md)
 
 ## Note on the two serialization paths
 

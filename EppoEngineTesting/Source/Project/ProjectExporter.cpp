@@ -138,7 +138,8 @@ TEST(ProjectExport, ProjectExporter_PacksEngineShadersInsteadOfShippingThemLoose
     // Every #include the engine shaders name must travel with them.
     EP_REQUIRE(!gameData.PackedShaderIncludes.empty());
     EXPECT_TRUE(gameData.PackedShaderIncludes.contains("Includes/platform.hlsli"));
-    EXPECT_TRUE(gameData.PackedShaderIncludes.contains("Includes/lighting.hlsli"));
+    EXPECT_TRUE(gameData.PackedShaderIncludes.contains("Includes/common.hlsli"));
+    EXPECT_TRUE(gameData.PackedShaderIncludes.contains("Includes/brdf.hlsli"));
     for (const auto& source : gameData.PackedShaderIncludes | std::views::values)
         EXPECT_TRUE(!source.empty());
 
