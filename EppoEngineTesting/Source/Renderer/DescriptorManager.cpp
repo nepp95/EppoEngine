@@ -217,6 +217,7 @@ TEST(Renderer, DescriptorManager_RetiredSlotIsNotReusedUntilTheGpuIsDone)
     EP_REQUIRE(resourceHeap);
 
     uint32_t retired = std::numeric_limits<uint32_t>::max();
+
     {
         const auto buffer = CreateRef<UniformBuffer>(256);
         const auto handle = manager->Register(buffer);
@@ -257,6 +258,7 @@ TEST(Renderer, DescriptorManager_ReleasedSlotIsReused)
         const auto handle = manager->Register(buffer);
         freed = handle.Index;
     }
+
     ReclaimRetiredSlots(manager);
 
     const auto buffer = CreateRef<UniformBuffer>(256);
@@ -657,8 +659,10 @@ TEST(Renderer, DescriptorManager_RegisterOnFullHeapReturnsInvalidHandle)
     EP_REQUIRE(samplerHeap);
 
     std::vector<Ref<Sampler>> samplers;
+
     for (uint32_t i = 0; i < maxSlots; i++)
         samplers.emplace_back(Sampler::Create({}, manager));
+
     EXPECT_EQ(maxSlots, samplerHeap->NextFreeSlot);
 
     const auto sampler = Sampler::Create({}, manager);
