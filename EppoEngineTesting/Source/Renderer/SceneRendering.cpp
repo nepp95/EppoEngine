@@ -1567,7 +1567,7 @@ TEST(Renderer, ShadowRenderer_CullsCastersPerLayerAndLight)
     DrawList drawList;
     drawList.Submit(static_cast<uint64_t>(MeshPrimitiveType::Cube), cube, glm::mat4(1.0f));
     drawList.Submit(static_cast<uint64_t>(MeshPrimitiveType::Cube), cube, glm::translate(glm::mat4(1.0f), glm::vec3(50.0f, 0.0f, 0.0f)));
-    drawList.Prepare();
+    drawList.Prepare(glm::vec3(0.0f, 2.0f, 10.0f));
 
     const glm::mat4 view = glm::lookAt(glm::vec3(0.0f, 2.0f, 10.0f), glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
     const glm::mat4 projection = glm::perspective(glm::radians(60.0f), 1.0f, 0.1f, 100.0f);
@@ -1578,7 +1578,7 @@ TEST(Renderer, ShadowRenderer_CullsCastersPerLayerAndLight)
     lights.PointLightCount = 1;
     lights.PointLights[0].Position = glm::vec4(0.0f, 2.0f, 0.0f, 5.0f);
 
-    ShadowRenderer shadows;
+    ShadowRenderer shadows(64, 64);
     shadows.Prepare(frame, lights, drawList, ShadowSettings{});
 
     // Some of the side faces and the -Y face see the near cube; the +Y face and the far cube contribute nothing.
