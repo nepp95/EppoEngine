@@ -256,6 +256,7 @@ float DirectionalShadowSingleTap(const ShadowData shadow, const float viewDepth,
         return 1.0;
 
     uint cascade = 0;
+
     while (cascade + 1 < SHADOW_CASCADE_COUNT && viewDepth > shadow.Cascades[cascade].SplitDistance)
         cascade++;
 

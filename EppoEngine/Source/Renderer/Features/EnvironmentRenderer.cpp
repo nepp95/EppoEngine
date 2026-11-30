@@ -164,7 +164,6 @@ namespace Eppo
         m_EnvironmentData.PrefilterMaxMip = static_cast<float>(s_PrefilterMipLevels - 1);
         m_PhysicalSky = settings.PhysicalSky;
         m_EnvironmentData.PhysicalSky = m_PhysicalSky ? 1u : 0u;
-
         if (m_PhysicalSky)
         {
             // The sky is lit by the scene's directional light; without one it is the night side of the planet.

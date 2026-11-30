@@ -52,6 +52,7 @@ void CSMain(const uint3 dispatchId : SV_DispatchThreadID)
         }
 
         const uint pointLightCount = min(uLights.PointLightCount, MAX_POINT_LIGHTS);
+
         for (uint i = 0; i < pointLightCount; i++)
         {
             const PointLight light = uLights.PointLights[i];
