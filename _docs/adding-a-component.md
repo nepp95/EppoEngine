@@ -33,13 +33,14 @@ from copy, save, packing, or the inspector. Grep the named symbols.
 ## Scripting (only if scripts read/write the component)
 
 Skip entirely for editor-only data. Otherwise each of these is required — a
-missing table entry resolves to a null function pointer at call time. See
+missing table entry only fails when a script makes the call. See
 [adding-a-script-internal-call.md](adding-a-script-internal-call.md) for the
 mechanics; per component you add:
 
 7. **`ScriptGlue.cpp`** — cases in `Entity_HasComponent`, `Entity_AddComponent`,
    `Entity_RemoveComponent`; the `TComponent_GetX`/`SetX` accessors; and an entry
-   per accessor in the registration table at the bottom of the file.
+   per accessor in the registration table (`ScriptGlue::GetInternalCalls`) at
+   the bottom of the file.
 8. **`InternalCalls.cs`** — the `delegate* unmanaged[Cdecl]` shim per accessor.
 9. **`Components.cs`** — the managed `class TComponent : Component`.
 

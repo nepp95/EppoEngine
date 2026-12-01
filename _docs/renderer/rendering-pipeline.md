@@ -23,9 +23,9 @@ All of a frame is recorded in one render command (`SceneRenderer::RecordFrame`):
 | Volumetric fog (when enabled) | `VolumetricFogRenderer` | `volumetricFogInject`, `volumetricFogIntegrate` (compute), `volumetricFogApply` | froxel volume, composited over the scene color |
 | Transmission source (only with transmissive draws) | `ForwardRenderer` | `downsample` | mip-mapped copy of the opaque scene color |
 | Forward | `ForwardRenderer` | `forward` | blended and transmissive surfaces, back to front, over the scene color |
-| Temporal anti-aliasing | `TemporalAntiAliasingRenderer` | `taaResolve` (compute) | resolved HDR scene color (the input of every later step) |
+| Temporal anti-aliasing | `TemporalAntiAliasingRenderer` | `taaResolve` (compute) | resolved HDR scene color (the input of reflection history, bloom and tonemap) |
 | Reflection history | `ReflectionRenderer` | `downsample` | mip-mapped copy of the resolved color for the next frame's SSR |
-| Exposure | `PostProcessRenderer` | `exposureHistogram`, `exposureAdapt` (compute) | exposure buffer for the next frame |
+| Exposure | `PostProcessRenderer` | `exposureHistogram`, `exposureAdapt` (compute) | exposure buffer for the next frame (meters the lit color from before TAA) |
 | Bloom | `PostProcessRenderer` | `bloomDownSample`, `bloomUpSample` | bloom pyramid |
 | Tonemap | `PostProcessRenderer` | `tonemap` | final RGBA8 sRGB image (`GetFinalImage`) |
 | Debug wireframes | `SceneRenderer` | `wireframe` | drawn over the final image |
@@ -174,5 +174,6 @@ Froxel sample depths are jittered per frame, and temporal anti-aliasing resolves
 3. Wrap each recorded step in a `ScopedGpuPass` so it shows up in the Scene Renderer panel, and add its row to
    `SceneRenderer::RenderGui`.
 4. Call it from `SceneRenderer::PrepareRenderData` / `RecordFrame` and resize it in `SceneRenderer::Resize`.
-5. If it has settings, add them to `Scene` and follow [Adding a component](adding-a-component.md)'s checklist for
-   both serialization paths, `Scene::Copy` and the Scene Settings panel.
+5. If it has settings, add them to `Scene`, write and read them in `SceneSerializer` (`Serialize` and
+   `DeserializeScene`), copy them in `Scene::Copy` and expose them in the Scene Settings panel. See
+   [Adding a component](../adding-a-component.md) for how the JSON keys are read.
