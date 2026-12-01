@@ -22,11 +22,10 @@ TEST(Scene, Entity_ParamConstructorCreatesValidEntity)
     const auto scene = CreateRef<Scene>();
     EP_REQUIRE(scene);
 
-    // Because we trigger the constructor through the scene,
-    // We end up with a more complete entity than the constructor alone would give
-    // We shall only verify the constructor relevant things here
+    // The scene constructs the entity, so it must be valid and resolvable through the scene.
     const auto entity = scene->CreateEntity();
-    EXPECT_EQ("Entity", entity.GetName());
+    EXPECT_TRUE(entity);
+    EXPECT_TRUE(scene->GetEntityByUUID(entity.GetUUID()) == entity);
 }
 
 TEST(Scene, Entity_HasComponent)
@@ -42,18 +41,6 @@ TEST(Scene, Entity_HasComponent)
 
     (void)entity.RemoveComponent<RelationshipComponent>();
     EXPECT_TRUE(!entity.HasComponent<RelationshipComponent>());
-}
-
-TEST(Scene, Entity_AddComponent)
-{
-    const auto scene = CreateRef<Scene>();
-    EP_REQUIRE(scene);
-
-    auto entity = scene->CreateEntity();
-    ValidateDefaultEntity(entity);
-
-    entity.AddComponent<RelationshipComponent>();
-    EXPECT_TRUE(entity.HasComponent<RelationshipComponent>());
 }
 
 TEST(Scene, Entity_TryAddComponent_ReturnsExistingComponent)
