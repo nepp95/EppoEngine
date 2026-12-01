@@ -207,9 +207,8 @@ namespace Eppo
             const ImGuiID dockspaceId = ImGui::GetID("MyDockSpace");
             // Reserve a bottom strip for the non-dockable status bar so docked panels
             // cannot overlap it; the bar is rendered into the freed space below.
-            const float statusBarHeight = 24.0f;
             const ImVec2 avail = ImGui::GetContentRegionAvail();
-            ImGui::DockSpace(dockspaceId, ImVec2(0.0f, std::max(0.0f, avail.y - statusBarHeight)), dockspaceFlags);
+            ImGui::DockSpace(dockspaceId, ImVec2(0.0f, std::max(0.0f, avail.y - StatusBar::GetHeight())), dockspaceFlags);
         }
 
         style.WindowMinSize.x = minWinSizeX;
@@ -221,7 +220,7 @@ namespace Eppo
             // then a subtle divider before the menus. AlignTextToFramePadding lines
             // the text up with the framed menu labels instead of top-aligning it.
             ImGui::AlignTextToFramePadding();
-            ImGui::TextColored(ImVec4(0.91f, 0.39f, 0.11f, 1.0f), "EppoEditor");
+            ImGui::TextColored(Theme::Accent, "EppoEditor");
             ImGui::SameLine(0.0f, 12.0f);
 
             const ImVec2 dividerPos = ImGui::GetCursorScreenPos();
@@ -889,9 +888,9 @@ namespace Eppo
 
     auto EditorLayer::UI_Toolbar() -> void
     {
-        constexpr float buttonSize = 30.0f;
-        constexpr float rounding = 8.0f;
-        constexpr float topMargin = 24.0f;
+        const float buttonSize = 30.0f * Theme::GetDpiScale();
+        const float rounding = 8.0f * Theme::GetDpiScale();
+        const float topMargin = 24.0f * Theme::GetDpiScale();
 
         enum class ToolbarAction
         {
@@ -960,7 +959,7 @@ namespace Eppo
             const bool clicked = button.Enabled && inside && ImGui::IsItemClicked();
 
             if (held)
-                drawList->AddRectFilled(p0, p1, ImGui::GetColorU32(ImVec4(0.91f, 0.39f, 0.11f, 0.90f)), rounding, corners);
+                drawList->AddRectFilled(p0, p1, ImGui::GetColorU32(ImGui::ColorConvertFloat4ToU32(Theme::Accent), 0.90f), rounding, corners);
             else if (hovered)
                 drawList->AddRectFilled(p0, p1, ImGui::GetColorU32(ImVec4(1.0f, 1.0f, 1.0f, 0.14f)), rounding, corners);
 

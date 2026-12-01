@@ -25,6 +25,7 @@
 #include "ImGui/FileDialog.h"
 #include "ImGui/ImExt.h"
 #include "ImGui/ScopedBegin.h"
+#include "ImGui/Theme.h"
 
 #include <ImGuizmo.h>
 
