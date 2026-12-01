@@ -12,13 +12,20 @@ namespace Eppo
 {
     namespace
     {
-        constexpr float StatusBarHeight = 24.0f;
         constexpr float PopupWidth = 360.0f;
         constexpr float PopupMaxHeight = 240.0f;
     }
 
+    auto StatusBar::GetHeight() -> float
+    {
+        // One frame-height row plus a hairline of breathing room, so the bar tracks font size and DPI scale.
+        return ImGui::GetFrameHeight() + 2.0f * Theme::GetDpiScale();
+    }
+
     auto StatusBar::Render() -> void
     {
+        const float statusBarHeight = GetHeight();
+
         // GetPendingTasksCount() is the authoritative "is the pool busy" signal: it
         // counts every queued/in-flight task via atomics, including unnamed tasks
         // that do not appear in any snapshot, and returns to 0 when the pool is idle.
@@ -43,7 +50,7 @@ namespace Eppo
         // DockSpace smaller and calling Render() before the host's End()).
         const ImVec2 winPos = ImGui::GetWindowPos();
         const ImVec2 winSize = ImGui::GetWindowSize();
-        const ImVec2 barMin = { winPos.x, winPos.y + winSize.y - StatusBarHeight };
+        const ImVec2 barMin = { winPos.x, winPos.y + winSize.y - statusBarHeight };
         const ImVec2 barMax = { winPos.x + winSize.x, winPos.y + winSize.y };
 
         ImDrawList* drawList = ImGui::GetWindowDrawList();
@@ -53,8 +60,8 @@ namespace Eppo
         // Running indicator: an accent dot to the left of the label when busy.
         if (hasTasks)
         {
-            const ImVec2 dot = { barMin.x + 12.0f, barMin.y + StatusBarHeight * 0.5f };
-            drawList->AddCircleFilled(dot, 4.0f, ImGui::GetColorU32(ImVec4(0.91f, 0.39f, 0.11f, 1.0f)));
+            const ImVec2 dot = { barMin.x + 12.0f * Theme::GetDpiScale(), barMin.y + statusBarHeight * 0.5f };
+            drawList->AddCircleFilled(dot, 4.0f * Theme::GetDpiScale(), ImGui::GetColorU32(Theme::Accent));
         }
 
         // Clickable flat button spanning the bar. Only opens the drop-up when there
@@ -66,7 +73,7 @@ namespace Eppo
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1.0f, 1.0f, 1.0f, 0.10f));
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(1.0f, 1.0f, 1.0f, 0.16f));
-        ImGui::Button(label.c_str(), ImVec2(winSize.x, StatusBarHeight));
+        ImGui::Button(label.c_str(), ImVec2(winSize.x, statusBarHeight));
         ImGui::PopStyleColor(3);
 
         // Open the drop-up on click. The anchor (top-left of the popup, growing
@@ -93,7 +100,8 @@ namespace Eppo
         // Re-pin the popup above the bar every frame: pivot (0,1) places the
         // window's bottom-left at anchorPos so it grows upward and stays locked.
         ImGui::SetNextWindowPos(anchorPos, ImGuiCond_Always, ImVec2(0.0f, 1.0f));
-        ImGui::SetNextWindowSizeConstraints(ImVec2(PopupWidth, 0.0f), ImVec2(PopupWidth, PopupMaxHeight));
+        const float popupWidth = PopupWidth * Theme::GetDpiScale();
+        ImGui::SetNextWindowSizeConstraints(ImVec2(popupWidth, 0.0f), ImVec2(popupWidth, PopupMaxHeight * Theme::GetDpiScale()));
 
         constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
             ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize;
@@ -152,6 +160,12 @@ namespace Eppo
                         if (!status.empty())
                             status += ", ";
                         status += std::format("{} cancelled", cancelled);
+                    }
+                    if (completed > 0)
+                    {
+                        if (!status.empty())
+                            status += ", ";
+                        status += std::format("{} completed", completed);
                     }
                     if (!status.empty())
                     {

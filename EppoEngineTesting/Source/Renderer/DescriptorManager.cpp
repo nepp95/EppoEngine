@@ -6,7 +6,19 @@
 
 using namespace Eppo;
 
-TEST(Renderer, DescriptorManager_CreatesBindlessLayouts)
+namespace
+{
+    // Hand retired slots back to the free list: the first collection stamps them with a GPU event, and once the device is
+    // idle the second one finds it signalled.
+    auto ReclaimRetiredSlots(const Ref<DescriptorManager>& manager) -> void
+    {
+        manager->CollectGarbage();
+        static_cast<void>(DeviceManager::Get()->WaitIdle());
+        manager->CollectGarbage();
+    }
+}
+
+TEST(Renderer, DescriptorManager_ConstructsResourceAndSamplerHeaps)
 {
     if (!Testing::AppHarness::IsAvailable())
         return;
@@ -17,32 +29,19 @@ TEST(Renderer, DescriptorManager_CreatesBindlessLayouts)
     const auto& resourceHeap = manager->GetResourceHeap();
     EP_REQUIRE(resourceHeap);
     EXPECT_TRUE(resourceHeap->BindingLayout);
+    EXPECT_TRUE(resourceHeap->DescriptorTable);
+    EXPECT_EQ(256, resourceHeap->Capacity);
+    EXPECT_EQ(0, resourceHeap->NextFreeSlot);
 
     const auto& samplerHeap = manager->GetSamplerHeap();
     EP_REQUIRE(samplerHeap);
     EXPECT_TRUE(samplerHeap->BindingLayout);
-}
-
-TEST(Renderer, DescriptorManager_CreatesDescriptorHeaps)
-{
-    if (!Testing::AppHarness::IsAvailable())
-        return;
-
-    const auto& manager = CreateRef<DescriptorManager>();
-    EP_REQUIRE(manager);
-
-    const auto& resourceHeap = manager->GetResourceHeap();
-    EP_REQUIRE(resourceHeap);
-    EXPECT_TRUE(resourceHeap->DescriptorTable);
-    EXPECT_EQ(256, resourceHeap->Capacity);
-
-    const auto& samplerHeap = manager->GetSamplerHeap();
-    EP_REQUIRE(samplerHeap);
     EXPECT_TRUE(samplerHeap->DescriptorTable);
     EXPECT_EQ(256, samplerHeap->Capacity);
+    EXPECT_EQ(0, samplerHeap->NextFreeSlot);
 }
 
-TEST(Renderer, DescriptorManager_RegisterResourceIncreasesNextFreeSlot)
+TEST(Renderer, DescriptorManager_RegisterImageTakesNextResourceSlot)
 {
     if (!Testing::AppHarness::IsAvailable())
         return;
@@ -50,50 +49,19 @@ TEST(Renderer, DescriptorManager_RegisterResourceIncreasesNextFreeSlot)
     const auto& manager = CreateRef<DescriptorManager>();
     EP_REQUIRE(manager);
 
-    const auto& dm = DeviceManager::Get();
-    const auto& image = dm->GetCurrentSwapchainImage().Framebuffer->GetFinalImage();
+    const auto image = Image::Create(ImageSpecification{
+        .ImageFormat = nvrhi::Format::RGBA8_UNORM, .Width = 1, .Height = 1,
+    });
     EP_REQUIRE(image);
 
     const auto& resourceHeap = manager->GetResourceHeap();
     EP_REQUIRE(resourceHeap);
 
     EXPECT_EQ(0, resourceHeap->NextFreeSlot);
-    (void)manager->Register(image);
-    EXPECT_EQ(1, resourceHeap->NextFreeSlot);
-}
-
-TEST(Renderer, DescriptorManager_RegisterSamplerIncreasesNextFreeSlot)
-{
-    if (!Testing::AppHarness::IsAvailable())
-        return;
-
-    const auto& manager = CreateRef<DescriptorManager>();
-    EP_REQUIRE(manager);
-
-    const auto sampler = Sampler::Create({}, manager);
-    EP_REQUIRE(sampler);
-
-    const auto& samplerHeap = manager->GetSamplerHeap();
-    EP_REQUIRE(samplerHeap);
-
-    EXPECT_EQ(1, samplerHeap->NextFreeSlot);
-}
-
-TEST(Renderer, DescriptorManager_RegisterResourceReturnsValidHandle)
-{
-    if (!Testing::AppHarness::IsAvailable())
-        return;
-
-    const auto& manager = CreateRef<DescriptorManager>();
-    EP_REQUIRE(manager);
-
-    const auto& dm = DeviceManager::Get();
-    const auto& image = dm->GetCurrentSwapchainImage().Framebuffer->GetFinalImage();
-    EP_REQUIRE(image);
-
     const auto handle = manager->Register(image);
-    EXPECT_TRUE(handle.Index != std::numeric_limits<uint32_t>::max());
+    EXPECT_EQ(0u, handle.Index);
     EXPECT_TRUE(handle.HeapType == BindlessHeapType::Resource);
+    EXPECT_EQ(1, resourceHeap->NextFreeSlot);
 }
 
 TEST(Renderer, DescriptorManager_RegisterSamplerReturnsValidHandle)
@@ -113,7 +81,7 @@ TEST(Renderer, DescriptorManager_RegisterSamplerReturnsValidHandle)
     EXPECT_TRUE(handle.HeapType == BindlessHeapType::Sampler);
 }
 
-TEST(Renderer, DescriptorManager_RegisterResourceIncreasesCapacityIfFull)
+TEST(Renderer, DescriptorManager_RegisterResourceGrowsCapacityByHalfWhenFull)
 {
     if (!Testing::AppHarness::IsAvailable())
         return;
@@ -121,23 +89,29 @@ TEST(Renderer, DescriptorManager_RegisterResourceIncreasesCapacityIfFull)
     const auto& manager = CreateRef<DescriptorManager>();
     EP_REQUIRE(manager);
 
-    constexpr uint32_t initialSize = 256;
-    constexpr uint32_t trySize = initialSize + 1;
+    const auto& resourceHeap = manager->GetResourceHeap();
+    EP_REQUIRE(resourceHeap);
 
-    std::array<BindlessHandle, trySize> handles{};
-    for (uint32_t i = 0; i < trySize; i++)
+    // Two growth steps pin the 1.5x policy: 256 -> 384 on slot 256, then 384 -> 576 on slot 384.
+    constexpr uint32_t firstGrowth = 256 + 1;
+    constexpr uint32_t secondGrowth = 384 + 1;
+
+    std::vector<BindlessHandle> handles;
+    handles.reserve(secondGrowth);
+    for (uint32_t i = 0; i < secondGrowth; i++)
     {
         const auto buffer = CreateRef<UniformBuffer>(256);
         EP_REQUIRE(buffer);
-        handles.at(i) = manager->Register(buffer);
-        EXPECT_TRUE(handles.at(i).Index != std::numeric_limits<uint32_t>::max());
-        EXPECT_TRUE(handles.at(i).HeapType == BindlessHeapType::Resource);
+        handles.emplace_back(manager->Register(buffer));
+        EXPECT_TRUE(handles.back().Index != std::numeric_limits<uint32_t>::max());
+        EXPECT_TRUE(handles.back().HeapType == BindlessHeapType::Resource);
+
+        if (i + 1 == firstGrowth)
+            EXPECT_EQ(384, resourceHeap->Capacity);
     }
 
-    const auto& resourceHeap = manager->GetResourceHeap();
-    EP_REQUIRE(resourceHeap);
-    EXPECT_EQ(384, resourceHeap->Capacity);
-    EXPECT_EQ(trySize, resourceHeap->NextFreeSlot);
+    EXPECT_EQ(576, resourceHeap->Capacity);
+    EXPECT_EQ(secondGrowth, resourceHeap->NextFreeSlot);
 }
 
 TEST(Renderer, DescriptorManager_RegisterSamplerIncreasesCapacityIfFull)
@@ -167,7 +141,7 @@ TEST(Renderer, DescriptorManager_RegisterSamplerIncreasesCapacityIfFull)
     EXPECT_EQ(trySize, samplerHeap->NextFreeSlot);
 }
 
-TEST(Renderer, DescriptorManager_ReleaseAddsToFreeList)
+TEST(Renderer, DescriptorManager_ReleaseRetiresSlotInsteadOfFreeingIt)
 {
     if (!Testing::AppHarness::IsAvailable())
         return;
@@ -183,11 +157,50 @@ TEST(Renderer, DescriptorManager_ReleaseAddsToFreeList)
         const auto buffer = CreateRef<UniformBuffer>(256);
         const auto handle = manager->Register(buffer);
         index = handle.Index;
-        EXPECT_TRUE(resourceHeap->FreeList.empty());
+        EXPECT_TRUE(handle.Manager.lock() == manager);
+        EXPECT_TRUE(resourceHeap->Retired.empty());
     }
 
+    // The handle releases to the manager that issued it, which retires the slot instead of freeing it.
+    EXPECT_EQ(1, resourceHeap->Retired.size());
+    EXPECT_EQ(index, resourceHeap->Retired.back());
+    EXPECT_TRUE(resourceHeap->FreeList.empty());
+}
+
+TEST(Renderer, DescriptorManager_RetiredSlotIsNotReusedUntilTheGpuIsDone)
+{
+    if (!Testing::AppHarness::IsAvailable())
+        return;
+
+    const auto manager = CreateRef<DescriptorManager>();
+    EP_REQUIRE(manager);
+
+    const auto& resourceHeap = manager->GetResourceHeap();
+    EP_REQUIRE(resourceHeap);
+
+    uint32_t retired = std::numeric_limits<uint32_t>::max();
+
+    {
+        const auto buffer = CreateRef<UniformBuffer>(256);
+        const auto handle = manager->Register(buffer);
+        retired = handle.Index;
+    }
+
+    // An in-flight frame may still read the retired descriptor, so the next registration must not overwrite it.
+    const auto buffer = CreateRef<UniformBuffer>(256);
+    const auto handle = manager->Register(buffer);
+    EXPECT_NE(retired, handle.Index);
+
+    // Collecting moves the slot to a batch waiting on the GPU; it only becomes free once the GPU has caught up.
+    manager->CollectGarbage();
+    EXPECT_TRUE(resourceHeap->Retired.empty());
+    EXPECT_EQ(1, resourceHeap->InFlight.size());
+
+    static_cast<void>(DeviceManager::Get()->WaitIdle());
+    manager->CollectGarbage();
+    EXPECT_TRUE(resourceHeap->InFlight.empty());
     EXPECT_EQ(1, resourceHeap->FreeList.size());
-    EXPECT_EQ(index, resourceHeap->FreeList.back());
+    EXPECT_EQ(retired, resourceHeap->FreeList.back());
 }
 
 TEST(Renderer, DescriptorManager_ReleasedSlotIsReused)
@@ -207,6 +220,8 @@ TEST(Renderer, DescriptorManager_ReleasedSlotIsReused)
         const auto handle = manager->Register(buffer);
         freed = handle.Index;
     }
+
+    ReclaimRetiredSlots(manager);
 
     const auto buffer = CreateRef<UniformBuffer>(256);
     const auto handle = manager->Register(buffer);
@@ -236,11 +251,11 @@ TEST(Renderer, DescriptorManager_MoveConstructorTransfersOwnership)
         EXPECT_EQ(std::numeric_limits<uint32_t>::max(), handle.Index);
         EXPECT_TRUE(handle.HeapType == BindlessHeapType::Resource);
         EXPECT_EQ(moved.Index, index);
-        EXPECT_TRUE(resourceHeap->FreeList.empty());
+        EXPECT_TRUE(resourceHeap->Retired.empty());
     }
 
-    EXPECT_EQ(1, resourceHeap->FreeList.size());
-    EXPECT_EQ(index, resourceHeap->FreeList.back());
+    EXPECT_EQ(1, resourceHeap->Retired.size());
+    EXPECT_EQ(index, resourceHeap->Retired.back());
 }
 
 TEST(Renderer, DescriptorManager_MoveAssignReleasesTargetSlot)
@@ -262,8 +277,8 @@ TEST(Renderer, DescriptorManager_MoveAssignReleasesTargetSlot)
     const uint32_t indexB = b.Index;
 
     a = std::move(b);
-    EXPECT_EQ(1, resourceHeap->FreeList.size());
-    EXPECT_EQ(indexA, resourceHeap->FreeList.back());
+    EXPECT_EQ(1, resourceHeap->Retired.size());
+    EXPECT_EQ(indexA, resourceHeap->Retired.back());
     EXPECT_EQ(indexB, a.Index);
     EXPECT_EQ(std::numeric_limits<uint32_t>::max(), b.Index);
     EXPECT_EQ(2, resourceHeap->NextFreeSlot);
@@ -303,7 +318,7 @@ TEST(Renderer, DescriptorManager_SamplerLayoutIsMutableSampler)
     EXPECT_TRUE(layout->getBindlessDesc()->layoutType == nvrhi::BindlessLayoutDesc::LayoutType::MutableSampler);
 }
 
-TEST(Renderer, DescriptorManager_DescriptorTableCapacityMatchesLayoutMaxCapacity)
+TEST(Renderer, DescriptorManager_DescriptorTableCapacityCoversAllocatedSlots)
 {
     if (!Testing::AppHarness::IsAvailable())
         return;
@@ -317,30 +332,8 @@ TEST(Renderer, DescriptorManager_DescriptorTableCapacityMatchesLayoutMaxCapacity
     const auto& layout = resourceHeap->BindingLayout;
     EP_REQUIRE(layout);
 
-    EXPECT_EQ(layout->getBindlessDesc()->maxCapacity, resourceHeap->DescriptorTable->getCapacity());
-}
-
-TEST(Renderer, DescriptorManager_HandleReleasesToOwningManager)
-{
-    if (!Testing::AppHarness::IsAvailable())
-        return;
-
-    const auto manager = CreateRef<DescriptorManager>();
-    EP_REQUIRE(manager);
-
-    const auto& resourceHeap = manager->GetResourceHeap();
-    EP_REQUIRE(resourceHeap);
-
-    uint32_t index = std::numeric_limits<uint32_t>::max();
-    {
-        const auto buffer = CreateRef<UniformBuffer>(256);
-        const auto handle = manager->Register(buffer);
-        index = handle.Index;
-        EXPECT_TRUE(handle.Manager.lock() == manager);
-    }
-
-    EXPECT_EQ(1, resourceHeap->FreeList.size());
-    EXPECT_EQ(index, resourceHeap->FreeList.back());
+    EXPECT_GE(resourceHeap->DescriptorTable->getCapacity(), resourceHeap->Capacity);
+    EXPECT_LE(resourceHeap->DescriptorTable->getCapacity(), layout->getBindlessDesc()->maxCapacity);
 }
 
 TEST(Renderer, DescriptorManager_ResourceAndSamplerHeapsAllocateIndependently)
@@ -390,6 +383,7 @@ TEST(Renderer, DescriptorManager_FreeListReuseTakesPriorityOverGrowth)
 
     const uint32_t freed = handles.back().Index;
     handles.pop_back();
+    ReclaimRetiredSlots(manager);
 
     // With the heap full, the freed slot must be reused rather than triggering a grow.
     buffers.emplace_back(CreateRef<UniformBuffer>(256));
@@ -427,29 +421,6 @@ TEST(Renderer, DescriptorManager_RegisterAssignsDistinctSequentialSlots)
         EXPECT_EQ(i, handles.at(i).Index);
 }
 
-TEST(Renderer, DescriptorManager_CapacityGrowsByHalfEachTime)
-{
-    if (!Testing::AppHarness::IsAvailable())
-        return;
-
-    const auto manager = CreateRef<DescriptorManager>();
-    EP_REQUIRE(manager);
-
-    const auto& resourceHeap = manager->GetResourceHeap();
-    EP_REQUIRE(resourceHeap);
-
-    std::vector<Ref<UniformBuffer>> buffers;
-    std::vector<BindlessHandle> handles;
-
-    EXPECT_EQ(256, resourceHeap->Capacity);
-    for (uint32_t i = 0; i < 256 + 1; i++)
-    {
-        buffers.emplace_back(CreateRef<UniformBuffer>(256));
-        handles.emplace_back(manager->Register(buffers.back()));
-    }
-    EXPECT_EQ(384, resourceHeap->Capacity);
-}
-
 TEST(Renderer, DescriptorManager_ReleaseDoesNotChangeNextFreeSlot)
 {
     if (!Testing::AppHarness::IsAvailable())
@@ -470,14 +441,12 @@ TEST(Renderer, DescriptorManager_ReleaseDoesNotChangeNextFreeSlot)
     }
 
     EXPECT_EQ(1, resourceHeap->NextFreeSlot);
-    EXPECT_EQ(1, resourceHeap->FreeList.size());
+    EXPECT_EQ(1, resourceHeap->Retired.size());
 }
 
-TEST(Renderer, DescriptorManager_DefaultHandleIsInvalid)
+// Pure CPU (no device): Core suite, so headless CI runs it.
+TEST(Core, DescriptorManager_DefaultHandleIsInvalid)
 {
-    if (!Testing::AppHarness::IsAvailable())
-        return;
-
     const BindlessHandle handle;
 
     EXPECT_EQ(std::numeric_limits<uint32_t>::max(), handle.Index);
@@ -485,7 +454,7 @@ TEST(Renderer, DescriptorManager_DefaultHandleIsInvalid)
     EXPECT_TRUE(!handle.Manager.lock());
 }
 
-TEST(Renderer, DescriptorManager_DefaultHandleDestructionDoesNotTouchFreeList)
+TEST(Renderer, DescriptorManager_DefaultHandleDestructionDoesNotRetireASlot)
 {
     if (!Testing::AppHarness::IsAvailable())
         return;
@@ -502,8 +471,8 @@ TEST(Renderer, DescriptorManager_DefaultHandleDestructionDoesNotTouchFreeList)
         const BindlessHandle handle;
     }
 
-    EXPECT_TRUE(resourceHeap->FreeList.empty());
-    EXPECT_TRUE(samplerHeap->FreeList.empty());
+    EXPECT_TRUE(resourceHeap->Retired.empty());
+    EXPECT_TRUE(samplerHeap->Retired.empty());
 }
 
 TEST(Renderer, DescriptorManager_MoveAssignFromInvalidHandleReleasesTargetSlot)
@@ -525,8 +494,8 @@ TEST(Renderer, DescriptorManager_MoveAssignFromInvalidHandleReleasesTargetSlot)
     a = std::move(invalid);
 
     EXPECT_EQ(std::numeric_limits<uint32_t>::max(), a.Index);
-    EXPECT_EQ(1, resourceHeap->FreeList.size());
-    EXPECT_EQ(indexA, resourceHeap->FreeList.back());
+    EXPECT_EQ(1, resourceHeap->Retired.size());
+    EXPECT_EQ(indexA, resourceHeap->Retired.back());
 }
 
 TEST(Renderer, DescriptorManager_MoveAssignIntoInvalidHandleTakesOwnership)
@@ -549,7 +518,7 @@ TEST(Renderer, DescriptorManager_MoveAssignIntoInvalidHandleTakesOwnership)
 
     EXPECT_EQ(indexA, target.Index);
     EXPECT_EQ(std::numeric_limits<uint32_t>::max(), a.Index);
-    EXPECT_TRUE(resourceHeap->FreeList.empty());
+    EXPECT_TRUE(resourceHeap->Retired.empty());
 }
 
 TEST(Renderer, DescriptorManager_SelfMoveAssignmentKeepsSlot)
@@ -570,7 +539,7 @@ TEST(Renderer, DescriptorManager_SelfMoveAssignmentKeepsSlot)
     a = std::move(alias);
 
     EXPECT_EQ(indexA, a.Index);
-    EXPECT_TRUE(resourceHeap->FreeList.empty());
+    EXPECT_TRUE(resourceHeap->Retired.empty());
 }
 
 TEST(Renderer, DescriptorManager_SeparateManagersAllocateIndependently)
@@ -595,7 +564,8 @@ TEST(Renderer, DescriptorManager_RegisterOnFullHeapReturnsInvalidHandle)
     if (!Testing::AppHarness::IsAvailable())
         return;
 
-    // The sampler heap's hard cap is 2048; registering past it must fail rather than grow beyond max.
+    // The sampler heap has a hard cap; registering past it must fail rather than grow beyond max.
+    constexpr uint32_t maxSlots = DescriptorManager::s_MaxSamplerSlots;
     const auto manager = CreateRef<DescriptorManager>();
     EP_REQUIRE(manager);
 
@@ -603,11 +573,13 @@ TEST(Renderer, DescriptorManager_RegisterOnFullHeapReturnsInvalidHandle)
     EP_REQUIRE(samplerHeap);
 
     std::vector<Ref<Sampler>> samplers;
-    for (uint32_t i = 0; i < 2048; i++)
+
+    for (uint32_t i = 0; i < maxSlots; i++)
         samplers.emplace_back(Sampler::Create({}, manager));
-    EXPECT_TRUE(samplerHeap->NextFreeSlot == 2048);
+
+    EXPECT_EQ(maxSlots, samplerHeap->NextFreeSlot);
 
     const auto sampler = Sampler::Create({}, manager);
     EXPECT_EQ(std::numeric_limits<uint32_t>::max(), sampler->GetBindlessIndex());
-    EXPECT_TRUE(samplerHeap->Capacity <= 2048);
+    EXPECT_TRUE(samplerHeap->Capacity <= maxSlots);
 }

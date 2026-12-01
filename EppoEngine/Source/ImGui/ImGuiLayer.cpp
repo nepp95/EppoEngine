@@ -2,12 +2,10 @@
 #include "ImGui/ImGuiLayer.h"
 
 #include "Core/Application.h"
+#include "ImGui/Theme.h"
 #include "Renderer/DeviceManager.h"
 
-// TODO: TEMPORARY
-#include "Platform/Vulkan/DeviceManagerVK.h"
-#include "Platform/Vulkan/Swapchain.h"
-
+#include <GLFW/glfw3.h>
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
 #include <ImGuizmo.h>
@@ -15,14 +13,6 @@
 namespace Eppo
 {
     static bool s_FontFallbackWarningLogged = false;
-
-    struct ImGuiViewportData
-    {
-        bool WindowOwned = false;
-        bool FrameAcquired = false;
-        Ref<Swapchain> Swapchain = nullptr;
-        ScopedPtr<ImGuiRenderer> Renderer = nullptr;
-    };
 
     namespace
     {
@@ -33,9 +23,9 @@ namespace Eppo
             ImGuiStyle& style = ImGui::GetStyle();
             ImVec4* colors = style.Colors;
 
-            const ImVec4 accent = { 0.910f, 0.392f, 0.110f, 1.00f }; // #E8641C
-            const ImVec4 accentHover = { 0.961f, 0.475f, 0.227f, 1.00f }; // #F5793A
-            const ImVec4 accentActive = { 0.788f, 0.325f, 0.082f, 1.00f }; // #C95315
+            const ImVec4 accent = Theme::Accent;
+            const ImVec4 accentHover = Theme::AccentHover;
+            const ImVec4 accentActive = Theme::AccentActive;
 
             const ImVec4 bg0 = { 0.086f, 0.086f, 0.098f, 1.00f };
             const ImVec4 bg1 = { 0.125f, 0.125f, 0.141f, 1.00f };
@@ -145,9 +135,27 @@ namespace Eppo
             style.Colors[ImGuiCol_WindowBg].w = 1.0f;
         }
 
-        // Initialize imgui for glfw
         const auto& dm = DeviceManager::Get();
         const auto& window = Application::Get().GetWindow();
+
+        // Scale fonts and style sizes with the monitor's content scale (Windows display scaling, Wayland/X11 scale) so
+        // the editor stays readable on high-DPI screens. Fonts rescale automatically when a window moves to a monitor
+        // with a different scale; style sizes are fixed at startup.
+        float contentScaleX = 1.0f;
+        float contentScaleY = 1.0f;
+        glfwGetWindowContentScale(window->GetNative(), &contentScaleX, &contentScaleY);
+
+        const float dpiScale = std::max(contentScaleX, 1.0f);
+        if (dpiScale != 1.0f)
+        {
+            ImGuiStyle& style = ImGui::GetStyle();
+            style.ScaleAllSizes(dpiScale);
+            style.FontScaleDpi = dpiScale;
+        }
+
+        io.ConfigDpiScaleFonts = true;
+
+        // Initialize imgui for glfw
 
         if (dm->GetParams().API == RendererAPI::Vulkan)
             ImGui_ImplGlfw_InitForVulkan(window->GetNative(), true);
@@ -196,7 +204,7 @@ namespace Eppo
     {
         EP_PROFILE_FN("ImGuiLayer::Render")
 
-        const auto& dm = static_pointer_cast<DeviceManagerVK>(DeviceManager::Get());
+        const auto& dm = DeviceManager::Get();
 
         ImGui::Render();
         m_ImGuiRenderer->RenderToSwapchain(ImGui::GetMainViewport(), dm->GetSwapchain(), m_ClearMainSwapchainTarget);
@@ -224,9 +232,6 @@ namespace Eppo
     auto ImGuiLayer::InitPlatformInterface() -> void
     {
         ImGuiPlatformIO& platformIO = ImGui::GetPlatformIO();
-        if (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable)
-            EP_ASSERT(platformIO.Platform_CreateVkSurface != nullptr);
-
         platformIO.Renderer_CreateWindow = ImGuiRenderer_CreateWindow;
         platformIO.Renderer_DestroyWindow = ImGuiRenderer_DestroyWindow;
         platformIO.Renderer_SetWindowSize = ImGuiRenderer_SetWindowSize;
@@ -238,23 +243,18 @@ namespace Eppo
     {
         EP_PROFILE_FN("ImGuiLayer::ImGuiRenderer_CreateWindow")
 
-        const auto& dm = static_pointer_cast<DeviceManagerVK>(DeviceManager::Get());
-        const auto& platformIO = ImGui::GetPlatformIO();
+        const auto& dm = DeviceManager::Get();
 
         const auto data = IM_NEW(ImGuiViewportData)();
         viewport->RendererUserData = data;
 
-        VkSurfaceKHR surface = nullptr;
-        VkInstance instance = dm->GetVulkanInstance();
-        VK_CHECK(
-            platformIO.Platform_CreateVkSurface(viewport, reinterpret_cast<ImU64>(instance), nullptr, reinterpret_cast<ImU64*>(&surface)),
-            "Failed to create vk surface for ImGui!"
-        );
+        auto* glfwWindow = static_cast<GLFWwindow*>(viewport->PlatformHandle);
+        EP_ASSERT(glfwWindow, "ImGui platform window was created without a native window handle!");
 
-        data->Swapchain = CreateScopedPtr<Swapchain>(surface);
-        data->Swapchain->CreateSwapchain(static_cast<uint32_t>(viewport->Size.x), static_cast<uint32_t>(viewport->Size.y));
+        data->Swapchain = dm->CreateSwapchain(
+            glfwWindow, static_cast<uint32_t>(viewport->Size.x), static_cast<uint32_t>(viewport->Size.y)
+        );
         data->Renderer = CreateScopedPtr<ImGuiRenderer>();
-        data->WindowOwned = true;
     }
 
     auto ImGuiLayer::ImGuiRenderer_DestroyWindow(ImGuiViewport* viewport) -> void
@@ -271,6 +271,10 @@ namespace Eppo
         EP_PROFILE_FN("ImGuiLayer::ImGuiRenderer_SetWindowSize")
 
         const auto* vd = static_cast<ImGuiViewportData*>(viewport->RendererUserData);
+
+        // The render pass cache holds references to swapchain back buffers, which must be
+        // released before the swapchain recreates them
+        vd->Renderer->Resize();
         vd->Swapchain->Resize(static_cast<uint32_t>(size.x), static_cast<uint32_t>(size.y));
     }
 

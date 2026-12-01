@@ -1,3 +1,4 @@
+#include "Includes/common.hlsli"
 #include "Includes/platform.hlsli"
 
 struct Input
@@ -18,17 +19,7 @@ struct PushConstants
 PUSH_CONSTANTS
 ConstantBuffer<PushConstants> uPC : register(b0, space0);
 
-struct Camera
-{
-    float4x4 View;
-    float4x4 Projection;
-    float4x4 ViewProjection;
-    float4x4 InverseViewProjection;
-    float4 Position;
-    float NearClip;
-    float FarClip;
-};
-ConstantBuffer<Camera> uCamera : register(b1, space0);
+ConstantBuffer<FrameData> uCamera : register(b1, space0);
 
 StructuredBuffer<float4x4> uInstanceTransforms : register(t0, space0);
 
@@ -50,7 +41,8 @@ Varyings VSMain(Input input)
     float4x4 worldTransform = mul(instanceTransform, uPC.Transform);
     float4 worldPos = mul(worldTransform, float4(input.Position, 1.0));
 
-    output.Position = mul(uCamera.Projection, mul(uCamera.View, float4(worldPos.xyz, 1.0)));
+    // Drawn over the resolved (anti-aliased) image, so without the temporal jitter.
+    output.Position = mul(uCamera.UnjitteredViewProjection, float4(worldPos.xyz, 1.0));
 
     output.Normal = input.Normal;
     output.TexCoord = input.TexCoord;

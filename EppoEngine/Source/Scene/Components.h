@@ -73,7 +73,8 @@ namespace Eppo
     struct DirectionalLightComponent
     {
         glm::vec3 Color = glm::vec3(1.0f);
-        float Intensity = 1.0f;
+        float Intensity = 100000.0f; // illuminance in lux; direct sunlight is roughly 100,000 lx
+        float AngularDiameter = 0.53f; // degrees; the sun's disk, which sets how fast shadows soften with distance
 
         DirectionalLightComponent() = default;
         DirectionalLightComponent(const DirectionalLightComponent&) = default;
@@ -82,7 +83,8 @@ namespace Eppo
     struct PointLightComponent
     {
         glm::vec3 Color = glm::vec3(1.0f);
-        float Intensity = 10.0f;
+        float Intensity = 800.0f; // luminous power in lumens; a 60 W incandescent bulb emits roughly 800 lm
+        float Range = 10.0f; // meters; light fades smoothly to zero at this distance
 
         PointLightComponent() = default;
         PointLightComponent(const PointLightComponent&) = default;

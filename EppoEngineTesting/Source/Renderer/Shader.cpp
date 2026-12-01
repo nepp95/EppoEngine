@@ -30,8 +30,9 @@ namespace
 	// A packed shader must compile fresh: a cache hit from an earlier run would bypass include resolution entirely.
 	auto DiscardShaderCache(const std::string& name) -> void
 	{
-		FS::RemoveAll(FS::GetShaderCacheDirectory() / std::format("{}.vert.spv", name));
-		FS::RemoveAll(FS::GetShaderCacheDirectory() / std::format("{}.hash", name));
+        const auto extension = DeviceManager::Get()->GetParams().API == RendererAPI::DX12 ? "dxil" : "spv";
+        FS::RemoveAll(FS::GetShaderCacheDirectory() / std::format("{}.vert.{}", name, extension));
+        FS::RemoveAll(FS::GetShaderCacheDirectory() / std::format("{}.{}.hash", name, extension));
 	}
 
     auto CheckMeshVertexLayout(const Ref<Shader>& shader) -> void
@@ -49,7 +50,7 @@ namespace
             EP_REQUIRE(attribute != nullptr);
             EXPECT_EQ(static_cast<uint32_t>(sizeof(Vertex)), attribute->elementStride);
 
-            if (attribute->name.ends_with("TANGENT0"))
+            if (attribute->name.ends_with("TANGENT0") || attribute->name == "TANGENT")
             {
                 foundTangent = true;
                 EXPECT_TRUE(attribute->format == nvrhi::Format::RGBA32_FLOAT);
@@ -155,8 +156,10 @@ TEST(Renderer, Shader_ShadowDepthReflectsMeshLayoutAndBindings)
 
     EXPECT_TRUE(HasResource(shadowDepth, 0, 0, nvrhi::ResourceType::StructuredBuffer_SRV));
     EXPECT_TRUE(HasResource(shadowDepth, 0, 1, nvrhi::ResourceType::ConstantBuffer));
+    EXPECT_TRUE(HasResource(shadowDepth, 0, 1, nvrhi::ResourceType::StructuredBuffer_SRV));
+    EXPECT_TRUE(HasResource(shadowDepth, 0, 2, nvrhi::ResourceType::StructuredBuffer_SRV));
     EP_REQUIRE(shadowDepth->HasPushConstants());
-    EXPECT_EQ(68u, shadowDepth->GetPushConstants().Size);
+    EXPECT_EQ(3 * sizeof(uint32_t), shadowDepth->GetPushConstants().Size);
 
     EXPECT_TRUE(HasResource(renderer->GetShader("geometry"), 0, 1, nvrhi::ResourceType::ConstantBuffer));
 }
@@ -171,29 +174,38 @@ TEST(Renderer, Shader_TonemapReflectsTextureSamplerAndExposure)
     EP_REQUIRE(shaders.contains("tonemap"));
 
     const auto& shader = shaders.at("tonemap");
-    const auto& resources = shader->GetShaderResources();
-    EP_REQUIRE(resources.contains(0));
-
-    const auto& setResources = resources.at(0);
-    const auto hasTexture = std::ranges::any_of(
-        setResources,
-        [](const ShaderResourceBinding& resource) -> bool
-        {
-            return resource.Binding == 0 && resource.Type == nvrhi::ResourceType::Texture_SRV;
-        }
-    );
-    const auto hasSampler = std::ranges::any_of(
-        setResources,
-        [](const ShaderResourceBinding& resource) -> bool
-        {
-            return resource.Binding == 0 && resource.Type == nvrhi::ResourceType::Sampler;
-        }
-    );
-
-    EXPECT_TRUE(hasTexture);
-    EXPECT_TRUE(hasSampler);
+    EXPECT_TRUE(HasResource(shader, 0, 0, nvrhi::ResourceType::Texture_SRV));
+    EXPECT_TRUE(HasResource(shader, 0, 1, nvrhi::ResourceType::Texture_SRV));
+    EXPECT_TRUE(HasResource(shader, 0, 0, nvrhi::ResourceType::Sampler));
     EP_REQUIRE(shader->HasPushConstants());
-    EXPECT_EQ(static_cast<uint32_t>(sizeof(float)), shader->GetPushConstants().Size);
+    EXPECT_EQ(16u, shader->GetPushConstants().Size);
+}
+
+TEST(Renderer, Shader_ComputeKernelsReflectReadWriteBuffers)
+{
+    if (!Testing::AppHarness::IsAvailable())
+        return;
+
+    const auto& renderer = DeviceManager::Get()->GetRenderer();
+
+    const Ref<Shader>& histogram = renderer->GetShader("exposureHistogram");
+    EP_REQUIRE(histogram != nullptr);
+    EXPECT_TRUE(histogram->IsCompute());
+    EXPECT_TRUE(histogram->GetShaderHandle(nvrhi::ShaderType::Compute) != nullptr);
+    EXPECT_TRUE(histogram->GetShaderHandle(nvrhi::ShaderType::Vertex) == nullptr);
+    EXPECT_TRUE(HasResource(histogram, 0, 0, nvrhi::ResourceType::StructuredBuffer_SRV));
+    EXPECT_TRUE(HasResource(histogram, 0, 0, nvrhi::ResourceType::StructuredBuffer_UAV));
+
+    const Ref<Shader>& adapt = renderer->GetShader("exposureAdapt");
+    EP_REQUIRE(adapt != nullptr);
+    EXPECT_TRUE(adapt->IsCompute());
+    EXPECT_TRUE(HasResource(adapt, 0, 0, nvrhi::ResourceType::StructuredBuffer_UAV));
+    EXPECT_TRUE(HasResource(adapt, 0, 1, nvrhi::ResourceType::StructuredBuffer_UAV));
+    EP_REQUIRE(adapt->HasPushConstants());
+    EXPECT_EQ(13u * 4u, adapt->GetPushConstants().Size);
+
+    // Graphics shaders stay graphics.
+    EXPECT_TRUE(!renderer->GetShader("lighting")->IsCompute());
 }
 
 TEST(Renderer, Shader_WireframeReflectsSceneDepthTexture)
@@ -246,4 +258,14 @@ TEST(Renderer, Shader_WithoutStaticBindingsStillProducesGaplessLayouts)
 	EXPECT_TRUE(layouts.at(0));
 	EXPECT_TRUE(layouts.contains(1));
 	EXPECT_TRUE(layouts.contains(2));
+}
+
+TEST(Renderer, Shader_ImGuiReflectsPushConstantsSeparatelyFromConstantBuffers)
+{
+    ASSERT_TRUE(Testing::AppHarness::IsAvailable());
+    const auto& shader = DeviceManager::Get()->GetRenderer()->GetShader("imgui");
+    ASSERT_TRUE(shader->HasPushConstants());
+    EXPECT_EQ(0u, shader->GetPushConstants().Binding);
+    EXPECT_EQ(16u, shader->GetPushConstants().Size);
+    EXPECT_FALSE(HasResource(shader, 0, 0, nvrhi::ResourceType::ConstantBuffer));
 }

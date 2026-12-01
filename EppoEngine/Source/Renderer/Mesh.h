@@ -1,10 +1,11 @@
 #pragma once
 
 #include "Asset/Asset.h"
-#include "Renderer/DescriptorManager.h"
+#include "Renderer/Buffer/IndexBuffer.h"
+#include "Renderer/Buffer/VertexBuffer.h"
 #include "Renderer/Image.h"
-#include "Renderer/IndexBuffer.h"
-#include "Renderer/VertexBuffer.h"
+#include "Renderer/Material.h"
+#include "Renderer/Sampler.h"
 
 #include <glm/glm.hpp>
 
@@ -41,28 +42,22 @@ namespace Eppo
         [[nodiscard]] auto GetCenter() const -> glm::vec3 { return (Min + Max) * 0.5f; }
         [[nodiscard]] auto GetHalfExtent() const -> glm::vec3 { return (Max - Min) * 0.5f; }
         [[nodiscard]] auto IsValid() const -> bool { return Min.x <= Max.x; }
-    };
 
-    struct Material
-    {
-        Ref<BindlessHandle> DiffuseMap = nullptr;
-        Ref<BindlessHandle> NormalMap = nullptr;
-        Ref<BindlessHandle> RoughMetMap = nullptr;
-        Ref<BindlessHandle> AOMap = nullptr;
-        Ref<BindlessHandle> EmissiveMap = nullptr;
-        glm::vec3 EmissiveFactor = glm::vec3(0.0f);
-        glm::vec4 BaseColor = glm::vec4(0.5f, 0.5f, 0.5f, 1.0f);
-        float Roughness = 1.0f;
-        float Metallic = 0.0f;
+        // Bounds of this box after an affine transform (Arvo 1990).
+        [[nodiscard]] auto Transformed(const glm::mat4& transform) const -> AABB
+        {
+            if (!IsValid())
+                return *this;
 
-        // NOTE: This converts a uint32 to a int32 which loses half the range.
-        //       Currently this is no issue since our handles won't ever reach that far,
-        //       But this might change in the future.
-        [[nodiscard]] auto GetDiffuseMapIndex() const -> int32_t { return DiffuseMap ? static_cast<int32_t>(DiffuseMap->Index) : -1; }
-        [[nodiscard]] auto GetNormalMapIndex() const -> int32_t { return NormalMap ? static_cast<int32_t>(NormalMap->Index) : -1; }
-        [[nodiscard]] auto GetRoughMetMapIndex() const -> int32_t { return RoughMetMap ? static_cast<int32_t>(RoughMetMap->Index) : -1; }
-        [[nodiscard]] auto GetAOMapIndex() const -> int32_t { return AOMap ? static_cast<int32_t>(AOMap->Index) : -1; }
-        [[nodiscard]] auto GetEmissiveMapIndex() const -> int32_t { return EmissiveMap ? static_cast<int32_t>(EmissiveMap->Index) : -1; }
+            const glm::vec3 center(transform * glm::vec4(GetCenter(), 1.0f));
+
+            const glm::mat3 absolute(
+                glm::abs(glm::vec3(transform[0])), glm::abs(glm::vec3(transform[1])), glm::abs(glm::vec3(transform[2]))
+            );
+
+            const glm::vec3 extent = absolute * GetHalfExtent();
+            return AABB{ .Min = center - extent, .Max = center + extent };
+        }
     };
 
     struct Primitive
@@ -72,6 +67,7 @@ namespace Eppo
         uint64_t VertexCount = 0;
         uint64_t IndexCount = 0;
         Ref<Material> Material = nullptr;
+        AABB Bounds; // in submesh space, the space of its vertex positions
     };
 
     struct Submesh

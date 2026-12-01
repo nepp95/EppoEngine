@@ -37,6 +37,12 @@ namespace Eppo
         return m_Images.front();
     }
 
+    auto Framebuffer::GetImage(const uint32_t index) const -> const Ref<Image>&
+    {
+        EP_ASSERT(index < m_Images.size());
+        return m_Images.at(index);
+    }
+
     auto Framebuffer::GetFramebuffer(const nvrhi::TextureSubresourceSet& subresources) const -> nvrhi::FramebufferHandle
     {
         EP_ASSERT(!m_Images.empty(), "Framebuffer has no attachments.");
@@ -102,7 +108,7 @@ namespace Eppo
                     .DebugName = std::format("{} Image {}", m_Specification.DebugName, attachmentIndex),
                 };
 
-                m_Images.emplace_back(CreateRef<Image>(spec));
+                m_Images.emplace_back(Image::Create(spec));
             }
 
             attachmentIndex++;

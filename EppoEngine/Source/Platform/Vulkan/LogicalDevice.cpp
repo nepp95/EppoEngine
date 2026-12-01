@@ -1,6 +1,8 @@
 #include "pch.h"
 #include "Platform/Vulkan/LogicalDevice.h"
 
+#include "Renderer/DeviceManager.h"
+
 namespace Eppo
 {
     LogicalDevice::LogicalDevice(const ScopedPtr<PhysicalDevice>& physicalDevice)
@@ -89,7 +91,7 @@ namespace Eppo
             .ppEnabledExtensionNames = g_DeviceExtensions.data(),
         };
 
-        if (g_EnableValidationLayers)
+        if (s_EnableValidationLayers)
         {
             deviceInfo.enabledLayerCount = static_cast<uint32_t>(g_ValidationLayers.size());
             deviceInfo.ppEnabledLayerNames = g_ValidationLayers.data();
@@ -105,8 +107,13 @@ namespace Eppo
 
         // Get device queues
         vkGetDeviceQueue(m_Device, indices.Graphics, 0, &m_GraphicsQueue);
-        vkGetDeviceQueue(m_Device, indices.Compute, 0, &m_ComputeQueue);
-        vkGetDeviceQueue(m_Device, indices.Transfer, 0, &m_TransferQueue);
+
+        if (indices.Compute > -1)
+            vkGetDeviceQueue(m_Device, indices.Compute, 0, &m_ComputeQueue);
+
+        if (indices.Transfer > -1)
+            vkGetDeviceQueue(m_Device, indices.Transfer, 0, &m_TransferQueue);
+
         vkGetDeviceQueue(m_Device, indices.Present, 0, &m_PresentQueue);
     }
 

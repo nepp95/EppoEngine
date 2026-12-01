@@ -1,17 +1,16 @@
 #include "pch.h"
 #include "Renderer/Mesh.h"
 
+#include "Core/Application.h"
 #include "Renderer/DeviceManager.h"
+#include "Renderer/Renderer.h"
 #include "Renderer/Vertex.h"
 
 #include <glm/glm.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #define GLM_ENABLE_EXPERIMENTAL
 #include <glm/gtx/quaternion.hpp>
-#include <stb_image.h>
 #include <tiny_gltf_v3.h>
-
-#include <execution>
 
 namespace Eppo
 {
@@ -29,30 +28,147 @@ namespace Eppo
             return glm::translate(glm::mat4(1.0f), translation) * glm::mat4(rotation) * glm::scale(glm::mat4(1.0f), scale);
         }
 
-        auto GetEmissiveStrength(const tg3_material& material) -> double
+        auto ToStringView(const tg3_str& str) -> std::string_view
         {
-            for (uint32_t i = 0; i < material.ext.extensions_count; i++)
-            {
-                const auto& extension = material.ext.extensions[i];
-                if (std::string_view(extension.name.data, extension.name.len) != "KHR_materials_emissive_strength")
-                    continue;
-                if (extension.value.type != TG3_VALUE_OBJECT)
-                    break;
+            return { str.data, str.len };
+        }
 
-                for (uint32_t j = 0; j < extension.value.object_count; j++)
-                {
-                    const auto& member = extension.value.object_data[j];
-                    if (std::string_view(member.key.data, member.key.len) != "emissiveStrength")
-                        continue;
-                    if (member.value.type == TG3_VALUE_REAL)
-                        return member.value.real_val;
-                    if (member.value.type == TG3_VALUE_INT)
-                        return static_cast<double>(member.value.int_val);
-                }
-                break;
+        // Extension payloads are generic JSON values; these helpers read the few shapes material extensions use.
+        auto FindExtension(const tg3_extras_ext& ext, const std::string_view name) -> const tg3_value*
+        {
+            for (uint32_t i = 0; i < ext.extensions_count; i++)
+            {
+                const auto& extension = ext.extensions[i];
+                if (ToStringView(extension.name) == name && extension.value.type == TG3_VALUE_OBJECT)
+                    return &extension.value;
             }
 
-            return 1.0;
+            return nullptr;
+        }
+
+        auto FindMember(const tg3_value* object, const std::string_view key) -> const tg3_value*
+        {
+            if (!object || object->type != TG3_VALUE_OBJECT)
+                return nullptr;
+
+            for (uint32_t i = 0; i < object->object_count; i++)
+            {
+                if (ToStringView(object->object_data[i].key) == key)
+                    return &object->object_data[i].value;
+            }
+
+            return nullptr;
+        }
+
+        auto GetNumber(const tg3_value* object, const std::string_view key, const float fallback) -> float
+        {
+            const tg3_value* value = FindMember(object, key);
+            if (!value)
+                return fallback;
+
+            if (value->type == TG3_VALUE_REAL)
+                return static_cast<float>(value->real_val);
+
+            if (value->type == TG3_VALUE_INT)
+                return static_cast<float>(value->int_val);
+
+            return fallback;
+        }
+
+        auto GetVec3(const tg3_value* object, const std::string_view key, const glm::vec3& fallback) -> glm::vec3
+        {
+            const tg3_value* value = FindMember(object, key);
+            if (!value || value->type != TG3_VALUE_ARRAY || value->array_count != 3)
+                return fallback;
+
+            glm::vec3 result = fallback;
+
+            for (uint32_t i = 0; i < 3; i++)
+            {
+                const auto& element = value->array_data[i];
+                if (element.type == TG3_VALUE_REAL)
+                    result[static_cast<glm::length_t>(i)] = static_cast<float>(element.real_val);
+                else if (element.type == TG3_VALUE_INT)
+                    result[static_cast<glm::length_t>(i)] = static_cast<float>(element.int_val);
+            }
+
+            return result;
+        }
+
+        // Index into model.textures of a textureInfo object inside an extension, or -1.
+        auto GetTextureIndex(const tg3_value* object, const std::string_view key) -> int32_t
+        {
+            const tg3_value* textureInfo = FindMember(object, key);
+            const tg3_value* index = FindMember(textureInfo, "index");
+            if (!index || index->type != TG3_VALUE_INT)
+                return -1;
+
+            return static_cast<int32_t>(index->int_val);
+        }
+
+        // glTF texture index (into model.textures) for every material texture slot.
+        using MaterialTextureIndices = std::array<int32_t, static_cast<size_t>(MaterialTextureSlot::Count)>;
+
+        // Indices that do not name a texture backed by an image become -1. Extension indices come straight from the JSON, and
+        // the core ones are not range-checked by the loader either, so a malformed file must not index past the arrays.
+        auto GetMaterialTextureIndices(const tg3_model& model, const tg3_material& material) -> MaterialTextureIndices
+        {
+            MaterialTextureIndices indices{};
+            indices.fill(-1);
+
+            const auto set = [&indices, &model](const MaterialTextureSlot slot, const int32_t index) -> void
+            {
+                const bool validTexture = index >= 0 && static_cast<uint32_t>(index) < model.textures_count;
+                const bool validImage = validTexture && model.textures[index].source >= 0 &&
+                    static_cast<uint32_t>(model.textures[index].source) < model.images_count;
+                indices.at(static_cast<size_t>(slot)) = validImage ? index : -1;
+            };
+
+            set(MaterialTextureSlot::BaseColor, material.pbr_metallic_roughness.base_color_texture.index);
+            set(MaterialTextureSlot::Normal, material.normal_texture.index);
+            set(MaterialTextureSlot::MetallicRoughness, material.pbr_metallic_roughness.metallic_roughness_texture.index);
+            set(MaterialTextureSlot::Occlusion, material.occlusion_texture.index);
+            set(MaterialTextureSlot::Emissive, material.emissive_texture.index);
+
+            const tg3_value* clearcoat = FindExtension(material.ext, "KHR_materials_clearcoat");
+            set(MaterialTextureSlot::Clearcoat, GetTextureIndex(clearcoat, "clearcoatTexture"));
+            set(MaterialTextureSlot::ClearcoatRoughness, GetTextureIndex(clearcoat, "clearcoatRoughnessTexture"));
+
+            const tg3_value* specular = FindExtension(material.ext, "KHR_materials_specular");
+            set(MaterialTextureSlot::Specular, GetTextureIndex(specular, "specularTexture"));
+            set(MaterialTextureSlot::SpecularColor, GetTextureIndex(specular, "specularColorTexture"));
+
+            const tg3_value* transmission = FindExtension(material.ext, "KHR_materials_transmission");
+            set(MaterialTextureSlot::Transmission, GetTextureIndex(transmission, "transmissionTexture"));
+
+            const tg3_value* sheen = FindExtension(material.ext, "KHR_materials_sheen");
+            set(MaterialTextureSlot::SheenColor, GetTextureIndex(sheen, "sheenColorTexture"));
+            set(MaterialTextureSlot::SheenRoughness, GetTextureIndex(sheen, "sheenRoughnessTexture"));
+
+            return indices;
+        }
+
+        // Color textures hold sRGB-encoded values; everything else is linear data.
+        auto IsColorTexture(const MaterialTextureSlot slot) -> bool
+        {
+            return slot == MaterialTextureSlot::BaseColor || slot == MaterialTextureSlot::Emissive ||
+                slot == MaterialTextureSlot::SpecularColor || slot == MaterialTextureSlot::SheenColor;
+        }
+
+        auto GetSamplerAddressMode(const int32_t wrapMode) -> nvrhi::SamplerAddressMode
+        {
+            switch (wrapMode)
+            {
+                case TG3_TEXTURE_WRAP_REPEAT:
+                    return nvrhi::SamplerAddressMode::Wrap;
+                case TG3_TEXTURE_WRAP_CLAMP_TO_EDGE:
+                    return nvrhi::SamplerAddressMode::Clamp;
+                case TG3_TEXTURE_WRAP_MIRRORED_REPEAT:
+                    return nvrhi::SamplerAddressMode::Mirror;
+                default:
+                    EP_ASSERT(false, "Unsupported glTF texture wrap mode!");
+                    return nvrhi::SamplerAddressMode::Wrap;
+            }
         }
 
         auto GenerateTangents(
@@ -254,6 +370,7 @@ namespace Eppo
             mesh->m_Bounds.Max.y = 2.0f;
         }
 
+        mesh->m_Submeshes.front().Primitives.front().Bounds = mesh->m_Bounds;
         return mesh;
     }
 
@@ -403,6 +520,13 @@ namespace Eppo
                 p.Material = m_Materials.at(mp.material);
         }
 
+        // Per-primitive bounds let the renderer cull the parts of a large mesh, e.g. per shadow map layer.
+        for (auto& primitive : data.Primitives)
+        {
+            for (uint64_t v = primitive.FirstVertex; v < primitive.FirstVertex + primitive.VertexCount; v++)
+                primitive.Bounds.Expand(vertices[v].Position);
+        }
+
         data.VertexBuffer = CreateRef<VertexBuffer>(vertices.data(), static_cast<uint64_t>(vertices.size() * sizeof(Vertex)));
         data.IndexBuffer = CreateRef<IndexBuffer>(indices.data(), static_cast<uint64_t>(indices.size() * sizeof(uint32_t)));
 
@@ -419,6 +543,37 @@ namespace Eppo
     {
         EP_PROFILE_FN("Mesh::ProcessMaterials")
 
+        const auto& renderer = DeviceManager::Get()->GetRenderer();
+
+        const auto resolveSampler = [&model, &renderer](const int32_t textureIndex) -> Ref<Sampler>
+        {
+            const int32_t samplerIndex = model.textures[textureIndex].sampler;
+            if (samplerIndex < 0 || static_cast<uint32_t>(samplerIndex) >= model.samplers_count)
+                return renderer->GetSampler(SamplerSpecification{ .MaxAnisotropy = 16.0f });
+
+            const auto& sampler = model.samplers[samplerIndex];
+
+            const bool linearMin = sampler.min_filter != TG3_TEXTURE_FILTER_NEAREST &&
+                sampler.min_filter != TG3_TEXTURE_FILTER_NEAREST_MIPMAP_NEAREST &&
+                sampler.min_filter != TG3_TEXTURE_FILTER_NEAREST_MIPMAP_LINEAR;
+
+            const bool linearMag = sampler.mag_filter != TG3_TEXTURE_FILTER_NEAREST;
+            // An unspecified filter (-1) means "implementation defined"; give those full trilinear anisotropic filtering.
+            const bool linearMip = sampler.min_filter == -1 || sampler.min_filter == TG3_TEXTURE_FILTER_NEAREST_MIPMAP_LINEAR ||
+                sampler.min_filter == TG3_TEXTURE_FILTER_LINEAR_MIPMAP_LINEAR;
+
+            return renderer->GetSampler(
+                SamplerSpecification{
+                    .AddressModeU = GetSamplerAddressMode(sampler.wrap_s),
+                    .AddressModeV = GetSamplerAddressMode(sampler.wrap_t),
+                    .MinFilter = linearMin,
+                    .MagFilter = linearMag,
+                    .MipFilter = linearMip,
+                    .MaxAnisotropy = linearMin && linearMag && linearMip ? 16.0f : 1.0f,
+                }
+            );
+        };
+
         m_Materials.resize(model.materials_count);
         for (uint32_t i = 0; i < model.materials_count; i++)
         {
@@ -428,7 +583,51 @@ namespace Eppo
             newMat->BaseColor = glm::make_vec4(material.pbr_metallic_roughness.base_color_factor);
             newMat->Roughness = static_cast<float>(material.pbr_metallic_roughness.roughness_factor);
             newMat->Metallic = static_cast<float>(material.pbr_metallic_roughness.metallic_factor);
-            newMat->EmissiveFactor = glm::make_vec3(material.emissive_factor) * GetEmissiveStrength(material);
+            newMat->NormalScale = static_cast<float>(material.normal_texture.scale);
+            newMat->OcclusionStrength = static_cast<float>(material.occlusion_texture.strength);
+            newMat->EmissiveFactor = glm::make_vec3(material.emissive_factor);
+
+            if (material.alpha_mode.data)
+            {
+                const std::string_view alphaMode = ToStringView(material.alpha_mode);
+                if (alphaMode == "MASK")
+                    newMat->AlphaMode = MaterialAlphaMode::Mask;
+                else if (alphaMode == "BLEND")
+                    newMat->AlphaMode = MaterialAlphaMode::Blend;
+            }
+
+            newMat->AlphaCutoff = static_cast<float>(material.alpha_cutoff);
+            newMat->DoubleSided = material.double_sided != 0;
+
+            const tg3_value* emissiveStrength = FindExtension(material.ext, "KHR_materials_emissive_strength");
+            newMat->EmissiveStrength = GetNumber(emissiveStrength, "emissiveStrength", 1.0f);
+
+            const tg3_value* ior = FindExtension(material.ext, "KHR_materials_ior");
+            newMat->Ior = GetNumber(ior, "ior", 1.5f);
+
+            const tg3_value* specular = FindExtension(material.ext, "KHR_materials_specular");
+            newMat->SpecularFactor = GetNumber(specular, "specularFactor", 1.0f);
+            newMat->SpecularColorFactor = GetVec3(specular, "specularColorFactor", glm::vec3(1.0f));
+
+            const tg3_value* clearcoat = FindExtension(material.ext, "KHR_materials_clearcoat");
+            newMat->ClearcoatFactor = GetNumber(clearcoat, "clearcoatFactor", 0.0f);
+            newMat->ClearcoatRoughnessFactor = GetNumber(clearcoat, "clearcoatRoughnessFactor", 0.0f);
+
+            const tg3_value* transmission = FindExtension(material.ext, "KHR_materials_transmission");
+            newMat->TransmissionFactor = GetNumber(transmission, "transmissionFactor", 0.0f);
+
+            const tg3_value* sheen = FindExtension(material.ext, "KHR_materials_sheen");
+            newMat->SheenColorFactor = GetVec3(sheen, "sheenColorFactor", glm::vec3(0.0f));
+            newMat->SheenRoughnessFactor = GetNumber(sheen, "sheenRoughnessFactor", 0.0f);
+
+            // Images are attached once they finish loading (see ProcessImages); samplers are known now.
+            const MaterialTextureIndices textureIndices = GetMaterialTextureIndices(model, material);
+
+            for (size_t slot = 0; slot < textureIndices.size(); slot++)
+            {
+                if (const int32_t textureIndex = textureIndices.at(slot); textureIndex >= 0)
+                    newMat->Textures.at(slot).Sampler = resolveSampler(textureIndex);
+            }
 
             m_Materials[i] = newMat;
         }
@@ -440,135 +639,167 @@ namespace Eppo
 
         const auto device = DeviceManager::Get()->GetDevice();
 
-        // Format look up
-        std::unordered_map<uint32_t, nvrhi::Format> imageFormats;
+        struct ImageProperties
+        {
+            nvrhi::Format ImageFormat = nvrhi::Format::UNKNOWN;
+            MipGenerationMode MipMode = MipGenerationMode::None;
+        };
+
+        // For every material, the glTF image backing each texture slot (-1 when unused).
+        using MaterialImageIndices = std::array<int32_t, static_cast<size_t>(MaterialTextureSlot::Count)>;
+
+        std::unordered_map<uint32_t, ImageProperties> imageProperties;
+        std::vector<MaterialImageIndices> materialImages(model.materials_count);
+
         for (uint32_t i = 0; i < model.materials_count; i++)
         {
-            const auto& material = model.materials[i];
-            if (const auto texture = material.pbr_metallic_roughness.base_color_texture.index; texture >= 0)
-                imageFormats[model.textures[texture].source] = nvrhi::Format::SRGBA8_UNORM;
-            if (const auto texture = material.normal_texture.index; texture >= 0)
-                imageFormats[model.textures[texture].source] = nvrhi::Format::RGBA8_UNORM;
-            if (const auto texture = material.pbr_metallic_roughness.metallic_roughness_texture.index; texture >= 0)
-                imageFormats[model.textures[texture].source] = nvrhi::Format::RGBA8_UNORM;
-            if (const auto texture = material.occlusion_texture.index; texture >= 0)
-                imageFormats[model.textures[texture].source] = nvrhi::Format::RGBA8_UNORM;
-            if (const auto texture = material.emissive_texture.index; texture >= 0)
-                imageFormats[model.textures[texture].source] = nvrhi::Format::SRGBA8_UNORM;
+            const MaterialTextureIndices textureIndices = GetMaterialTextureIndices(model, model.materials[i]);
+            auto& images = materialImages[i];
+            images.fill(-1);
+
+            for (size_t slotIndex = 0; slotIndex < textureIndices.size(); slotIndex++)
+            {
+                const int32_t textureIndex = textureIndices.at(slotIndex);
+                if (textureIndex < 0)
+                    continue;
+
+                const auto slot = static_cast<MaterialTextureSlot>(slotIndex);
+                const auto imageIndex = static_cast<uint32_t>(model.textures[textureIndex].source);
+                images.at(slotIndex) = static_cast<int32_t>(imageIndex);
+
+                if (slot == MaterialTextureSlot::Normal)
+                    imageProperties[imageIndex] = { .ImageFormat = nvrhi::Format::RGBA8_UNORM, .MipMode = MipGenerationMode::NormalMap };
+                else if (IsColorTexture(slot))
+                    imageProperties[imageIndex] = { .ImageFormat = nvrhi::Format::SRGBA8_UNORM, .MipMode = MipGenerationMode::ColorSRGB };
+                else
+                    imageProperties[imageIndex] = { .ImageFormat = nvrhi::Format::RGBA8_UNORM, .MipMode = MipGenerationMode::Linear };
+            }
         }
 
         m_Images.resize(model.images_count);
         std::vector<nvrhi::CommandListHandle> cmdLists(m_Images.size());
+        std::vector<TaskId> imageTasks;
+        imageTasks.reserve(m_Images.size());
+        const auto& threadPool = Application::Get().GetThreadPool();
 
-        std::for_each(
-            std::execution::par, m_Images.begin(), m_Images.end(),
-            [&, model](auto& img)
-            {
-                int idx = &img - &m_Images[0];
-                const auto& image = model.images[idx];
-
-                nvrhi::CommandListParameters params{
-                    .enableImmediateExecution = false,
-                };
-
-                const auto cmd = device->createCommandList(params);
-                cmd->open();
-
-                if (image.image.data == nullptr)
-                {
-                    if (image.uri.data == nullptr && image.buffer_view > -1)
-                    {
-                        // Embedded image with buffer view
-                        const auto& bufferView = model.buffer_views[image.buffer_view];
-                        const auto& buffer = model.buffers[bufferView.buffer];
-                        const auto* imageData = &buffer.data.data[bufferView.byte_offset];
-
-                        auto name = std::string(bufferView.name.data, bufferView.name.len);
-
-                        auto format = nvrhi::Format::UNKNOWN;
-                        if (auto it = imageFormats.find(idx); it != imageFormats.end())
-                            format = it->second;
-                        EP_ASSERT(format != nvrhi::Format::UNKNOWN);
-
-                        int width = 0, height = 0, channels = 0;
-                        stbi_info_from_memory(imageData, static_cast<int>(buffer.data.count), &width, &height, &channels);
-                        EP_ASSERT(width > 0 && height > 0);
-
-                        ImageSpecification spec{
-                            .ImageFormat = format,
-                            .Width = static_cast<uint32_t>(width),
-                            .Height = static_cast<uint32_t>(height),
-                            .DebugName = std::format("Image {}", name),
-                        };
-
-                        Buffer imageBuffer(buffer.data.count);
-                        imageBuffer.Data = const_cast<uint8_t*>(imageData);
-
-                        m_Images[idx] = CreateRef<Image>(spec, imageBuffer, cmd);
-                        cmdLists[idx] = cmd;
-                    }
-                    else
-                    {
-                        // External image
-                        std::string uri(image.uri.data, image.uri.len);
-                        std::filesystem::path path = std::filesystem::path(basePath) / uri;
-
-                        nvrhi::Format format = nvrhi::Format::UNKNOWN;
-                        if (auto it = imageFormats.find(idx); it != imageFormats.end())
-                            format = it->second;
-                        EP_ASSERT(format != nvrhi::Format::UNKNOWN);
-
-                        ImageSpecification spec{
-                            .ImageFormat = format,
-                            .DebugName = std::format("Image {}", uri),
-                        };
-
-                        m_Images[idx] = CreateRef<Image>(spec, path, cmd);
-                        cmdLists[idx] = cmd;
-                    }
-                }
-
-                cmd->close();
-            }
-        );
-
-        // We need the raw pointers, but because of the only strong reference, stored it in a vector as a shared ptr
-        std::vector<nvrhi::ICommandList*> rawCmds;
-        rawCmds.reserve(cmdLists.size());
-        for (const auto& cmd : cmdLists)
-            rawCmds.emplace_back(cmd.Get());
-
-        device->executeCommandLists(rawCmds.data(), cmdLists.size());
-
-        const auto& descriptorManager = DeviceManager::Get()->GetRenderer()->GetDescriptorManager();
-        std::vector<Ref<BindlessHandle>> imageHandles(m_Images.size());
-        for (uint32_t i = 0; i < m_Images.size(); i++)
+        for (size_t i = 0; i < m_Images.size(); i++)
         {
-            if (!m_Images[i])
+            const auto& image = model.images[i];
+
+            // Images only referenced by unsupported extensions (or not at all) are never sampled; skip loading them.
+            if (!imageProperties.contains(static_cast<uint32_t>(i)))
                 continue;
 
-            auto handle = descriptorManager->Register<Image>(m_Images[i]);
-            if (handle.Index != std::numeric_limits<uint32_t>::max())
-                imageHandles[i] = CreateRef<BindlessHandle>(std::move(handle));
+            if (image.image.data == nullptr)
+            {
+                if (image.uri.data == nullptr && image.buffer_view > -1)
+                {
+                    // Embedded image with buffer view
+                    const auto& bufferView = model.buffer_views[image.buffer_view];
+                    const auto& buffer = model.buffers[bufferView.buffer];
+                    EP_ASSERT(bufferView.byte_offset + bufferView.byte_length <= buffer.data.count);
+                    const auto* imageData = &buffer.data.data[bufferView.byte_offset];
+
+                    auto name = std::string(bufferView.name.data, bufferView.name.len);
+
+                    const auto properties = imageProperties.find(static_cast<uint32_t>(i));
+                    EP_ASSERT(properties != imageProperties.end());
+
+                    ImageSpecification spec{
+                        .ImageFormat = properties->second.ImageFormat,
+                        .MipMode = properties->second.MipMode,
+                        .DebugName = std::format("Image {}", name),
+                    };
+
+                    cmdLists[i] = device->createCommandList();
+                    const Buffer imageBuffer(const_cast<uint8_t*>(imageData), bufferView.byte_length);
+                    m_Images[i] = Image::Create(spec, ImageSource(imageBuffer), cmdLists[i]);
+                }
+                else if (image.uri.data)
+                {
+                    // External image
+                    std::string uri(image.uri.data, image.uri.len);
+                    std::filesystem::path path = std::filesystem::path(basePath) / uri;
+
+                    const auto properties = imageProperties.find(static_cast<uint32_t>(i));
+                    EP_ASSERT(properties != imageProperties.end());
+
+                    ImageSpecification spec{
+                        .ImageFormat = properties->second.ImageFormat,
+                        .MipMode = properties->second.MipMode,
+                        .DebugName = std::format("Image {}", uri),
+                    };
+
+                    cmdLists[i] = device->createCommandList();
+                    m_Images[i] = Image::Create(spec, ImageSource(path), cmdLists[i]);
+                }
+            }
+
+            if (m_Images[i])
+                imageTasks.emplace_back(m_Images[i]->GetLoadTaskId());
         }
 
-        const auto GetHandle = [&](const int32_t textureIndex) -> Ref<BindlessHandle>
-        {
-            if (textureIndex < 0)
-                return nullptr;
-            const int32_t imageIndex = model.textures[textureIndex].source;
-            return imageIndex >= 0 ? imageHandles.at(imageIndex) : nullptr;
-        };
+        if (imageTasks.empty())
+            return;
 
-        for (uint32_t i = 0; i < model.materials_count; i++)
-        {
-            const auto& source = model.materials[i];
-            const auto& material = m_Materials.at(i);
-            material->DiffuseMap = GetHandle(source.pbr_metallic_roughness.base_color_texture.index);
-            material->NormalMap = GetHandle(source.normal_texture.index);
-            material->RoughMetMap = GetHandle(source.pbr_metallic_roughness.metallic_roughness_texture.index);
-            material->AOMap = GetHandle(source.occlusion_texture.index);
-            material->EmissiveMap = GetHandle(source.emissive_texture.index);
-        }
+        threadPool->QueueTaskWithDependencies(
+            std::format("Loading mesh {}", m_Name),
+            []() -> void
+            {
+            },
+            [images = m_Images, cmdLists = std::move(cmdLists), materials = m_Materials,
+             materialImages = std::move(materialImages)](const TaskStatus status)
+            {
+                if (status != TaskStatus::Completed)
+                    return;
+
+                Renderer::Submit(
+                    [images, cmdLists, materials, materialImages]()
+                    {
+                        const auto device = DeviceManager::Get()->GetDevice();
+                        std::vector<nvrhi::ICommandList*> rawCmds;
+                        rawCmds.reserve(cmdLists.size());
+                        for (uint32_t i = 0; i < images.size(); i++)
+                        {
+                            if (images[i] && images[i]->GetTexture())
+                                rawCmds.emplace_back(cmdLists[i].Get());
+                        }
+
+                        if (!rawCmds.empty())
+                            device->executeCommandLists(rawCmds.data(), rawCmds.size());
+
+                        const auto& descriptorManager = DeviceManager::Get()->GetRenderer()->GetDescriptorManager();
+                        std::vector<Ref<BindlessHandle>> imageHandles(images.size());
+                        for (uint32_t i = 0; i < images.size(); i++)
+                        {
+                            if (!images[i] || !images[i]->GetTexture())
+                                continue;
+
+                            auto handle = descriptorManager->Register<Image>(images[i]);
+                            if (handle.Index != std::numeric_limits<uint32_t>::max())
+                                imageHandles[i] = CreateRef<BindlessHandle>(std::move(handle));
+                        }
+
+                        const auto GetHandle = [&imageHandles](const int32_t imageIndex) -> Ref<BindlessHandle>
+                        {
+                            return imageIndex >= 0 ? imageHandles.at(imageIndex) : nullptr;
+                        };
+
+                        for (uint32_t i = 0; i < materials.size(); i++)
+                        {
+                            for (size_t slot = 0; slot < materialImages[i].size(); slot++)
+                                materials[i]->Textures.at(slot).Image = GetHandle(materialImages[i].at(slot));
+                        }
+
+                        for (const auto& image : images)
+                        {
+                            if (image && image->GetTexture())
+                                image->IsLoaded.store(true, std::memory_order_release);
+                        }
+                    }
+                );
+            },
+            imageTasks
+        );
     }
 }

@@ -12,6 +12,56 @@ namespace Eppo
 {
     static std::vector<std::string> s_RelationshipRepairNotices;
 
+    namespace
+    {
+        // Version 2 moved lighting to photometric units (lux, lumens, EV100 exposure). See MigrateLegacyLighting.
+        constexpr uint32_t s_SceneVersion = 2;
+
+        // Version 1 scenes were exposed with a plain multiplier. Scaling every light by the saturation luminance of a
+        // camera at EV100 15 and exposing at EV100 15 reproduces the old image brightness in physical units.
+        constexpr float s_LegacyLightScale = 1.2f * 32768.0f;
+        constexpr float s_LegacyEV100 = 15.0f;
+
+        auto ExposureModeToString(const ExposureMode mode) -> std::string_view
+        {
+            return mode == ExposureMode::Manual ? "Manual" : "Automatic";
+        }
+
+        auto ExposureModeFromString(const std::string_view mode) -> ExposureMode
+        {
+            return mode == "Manual" ? ExposureMode::Manual : ExposureMode::Automatic;
+        }
+
+        auto TonemapperToString(const Tonemapper tonemapper) -> std::string_view
+        {
+            switch (tonemapper)
+            {
+                case Tonemapper::AgXPunchy:
+                    return "AgXPunchy";
+                case Tonemapper::PbrNeutral:
+                    return "PbrNeutral";
+                case Tonemapper::Aces:
+                    return "Aces";
+                default:
+                    return "AgX";
+            }
+        }
+
+        auto TonemapperFromString(const std::string_view tonemapper) -> Tonemapper
+        {
+            if (tonemapper == "AgXPunchy")
+                return Tonemapper::AgXPunchy;
+
+            if (tonemapper == "PbrNeutral")
+                return Tonemapper::PbrNeutral;
+
+            if (tonemapper == "Aces")
+                return Tonemapper::Aces;
+
+            return Tonemapper::AgX;
+        }
+    }
+
     namespace Utils
     {
         // Serializes a single script field value to JSON as its natural type.
@@ -131,24 +181,65 @@ namespace Eppo
         data["Scene"]["Name"] = sceneName;
         data["Scene"]["Handle"] = m_SceneContext->Handle;
 
+        data["Scene"]["Version"] = s_SceneVersion;
+
         const auto& env = m_SceneContext->GetEnvironmentSettings();
         data["Scene"]["Environment"]["SkyboxHandle"] = env.SkyboxHandle;
         data["Scene"]["Environment"]["ZenithColor"] = env.ZenithColor;
         data["Scene"]["Environment"]["HorizonColor"] = env.HorizonColor;
         data["Scene"]["Environment"]["GroundColor"] = env.GroundColor;
-        data["Scene"]["Environment"]["AmbientIntensity"] = env.AmbientIntensity;
+        data["Scene"]["Environment"]["Intensity"] = env.Intensity;
+        data["Scene"]["Environment"]["ClampSkyboxSun"] = env.ClampSkyboxSun;
+        data["Scene"]["Environment"]["PhysicalSky"] = env.PhysicalSky;
+        data["Scene"]["Environment"]["Atmosphere"]["RayleighScale"] = env.Atmosphere.RayleighScale;
+        data["Scene"]["Environment"]["Atmosphere"]["MieScale"] = env.Atmosphere.MieScale;
+        data["Scene"]["Environment"]["Atmosphere"]["MieAnisotropy"] = env.Atmosphere.MieAnisotropy;
+        data["Scene"]["Environment"]["Atmosphere"]["OzoneScale"] = env.Atmosphere.OzoneScale;
+        data["Scene"]["Environment"]["Atmosphere"]["GroundAlbedo"] = env.Atmosphere.GroundAlbedo;
+
+        const auto& exposure = m_SceneContext->GetExposureSettings();
+        data["Scene"]["Exposure"]["Mode"] = ExposureModeToString(exposure.Mode);
+        data["Scene"]["Exposure"]["EV100"] = exposure.EV100;
+        data["Scene"]["Exposure"]["Compensation"] = exposure.Compensation;
+        data["Scene"]["Exposure"]["MinEV100"] = exposure.MinEV100;
+        data["Scene"]["Exposure"]["MaxEV100"] = exposure.MaxEV100;
+        data["Scene"]["Exposure"]["AdaptationSpeedUp"] = exposure.AdaptationSpeedUp;
+        data["Scene"]["Exposure"]["AdaptationSpeedDown"] = exposure.AdaptationSpeedDown;
+
+        data["Scene"]["Tonemap"]["Operator"] = TonemapperToString(m_SceneContext->GetTonemapSettings().Operator);
 
         const auto& bloom = m_SceneContext->GetBloomSettings();
-        data["Scene"]["Bloom"]["Threshold"] = bloom.Threshold;
-        data["Scene"]["Bloom"]["Knee"] = bloom.Knee;
         data["Scene"]["Bloom"]["Intensity"] = bloom.Intensity;
         data["Scene"]["Bloom"]["Radius"] = bloom.Radius;
 
-        const auto& ssao = m_SceneContext->GetSsaoSettings();
-        data["Scene"]["Ssao"]["Radius"] = ssao.Radius;
-        data["Scene"]["Ssao"]["Bias"] = ssao.Bias;
-        data["Scene"]["Ssao"]["Power"] = ssao.Power;
-        data["Scene"]["Ssao"]["Intensity"] = ssao.Intensity;
+        const auto& ambientOcclusion = m_SceneContext->GetAmbientOcclusionSettings();
+        data["Scene"]["AmbientOcclusion"]["Enabled"] = ambientOcclusion.Enabled;
+        data["Scene"]["AmbientOcclusion"]["Radius"] = ambientOcclusion.Radius;
+        data["Scene"]["AmbientOcclusion"]["Falloff"] = ambientOcclusion.Falloff;
+        data["Scene"]["AmbientOcclusion"]["Power"] = ambientOcclusion.Power;
+        data["Scene"]["AmbientOcclusion"]["Intensity"] = ambientOcclusion.Intensity;
+        data["Scene"]["AmbientOcclusion"]["Quality"] = static_cast<uint32_t>(ambientOcclusion.Quality);
+
+        const auto& shadows = m_SceneContext->GetShadowSettings();
+        data["Scene"]["Shadows"]["ContactShadows"] = shadows.ContactShadows;
+        data["Scene"]["Shadows"]["ContactShadowLength"] = shadows.ContactShadowLength;
+
+        const auto& fog = m_SceneContext->GetVolumetricFogSettings();
+        data["Scene"]["VolumetricFog"]["Enabled"] = fog.Enabled;
+        data["Scene"]["VolumetricFog"]["Density"] = fog.Density;
+        data["Scene"]["VolumetricFog"]["HeightFalloff"] = fog.HeightFalloff;
+        data["Scene"]["VolumetricFog"]["BaseHeight"] = fog.BaseHeight;
+        data["Scene"]["VolumetricFog"]["Albedo"] = fog.Albedo;
+        data["Scene"]["VolumetricFog"]["Anisotropy"] = fog.Anisotropy;
+        data["Scene"]["VolumetricFog"]["MaxDistance"] = fog.MaxDistance;
+
+        data["Scene"]["AntiAliasing"]["Mode"] = static_cast<uint32_t>(m_SceneContext->GetAntiAliasingSettings().Mode);
+
+        const auto& reflections = m_SceneContext->GetReflectionSettings();
+        data["Scene"]["Reflections"]["Enabled"] = reflections.Enabled;
+        data["Scene"]["Reflections"]["MaxRoughness"] = reflections.MaxRoughness;
+        data["Scene"]["Reflections"]["Thickness"] = reflections.Thickness;
+        data["Scene"]["Reflections"]["Quality"] = static_cast<uint32_t>(reflections.Quality);
 
         auto entities = json::array();
 
@@ -220,52 +311,141 @@ namespace Eppo
         const auto sceneName = data["Scene"]["Name"].get<std::string>();
         Log::Info("Deserializing scene '{}'", sceneName);
 
-        // Environment is optional: scenes saved before it existed keep the defaults.
+        const uint32_t version = data["Scene"].value("Version", 1u);
+        if (version > s_SceneVersion)
+            Log::Warn("Scene '{}' was saved by a newer version ({}) of the engine; loading what is understood.", sceneName, version);
+
+        // Every settings block is optional: scenes saved before it existed keep the defaults.
         if (data["Scene"].contains("Environment"))
         {
             const auto& envJson = data["Scene"]["Environment"];
             auto& env = m_SceneContext->GetEnvironmentSettings();
 
-            if (envJson.contains("SkyboxHandle"))
-                env.SkyboxHandle = envJson["SkyboxHandle"].get<AssetHandle>();
-            if (envJson.contains("ZenithColor"))
-                env.ZenithColor = envJson["ZenithColor"].get<glm::vec3>();
-            if (envJson.contains("HorizonColor"))
-                env.HorizonColor = envJson["HorizonColor"].get<glm::vec3>();
-            if (envJson.contains("GroundColor"))
-                env.GroundColor = envJson["GroundColor"].get<glm::vec3>();
-            if (envJson.contains("AmbientIntensity"))
-                env.AmbientIntensity = envJson["AmbientIntensity"].get<float>();
+            env.SkyboxHandle = envJson.value("SkyboxHandle", env.SkyboxHandle);
+            env.ZenithColor = envJson.value("ZenithColor", env.ZenithColor);
+            env.HorizonColor = envJson.value("HorizonColor", env.HorizonColor);
+            env.GroundColor = envJson.value("GroundColor", env.GroundColor);
+            env.Intensity = envJson.value("Intensity", env.Intensity);
+            env.ClampSkyboxSun = envJson.value("ClampSkyboxSun", env.ClampSkyboxSun);
+            env.PhysicalSky = envJson.value("PhysicalSky", env.PhysicalSky);
+
+            if (envJson.contains("Atmosphere"))
+            {
+                const auto& atmosphereJson = envJson["Atmosphere"];
+                auto& atmosphere = env.Atmosphere;
+                atmosphere.RayleighScale = atmosphereJson.value("RayleighScale", atmosphere.RayleighScale);
+                atmosphere.MieScale = atmosphereJson.value("MieScale", atmosphere.MieScale);
+                atmosphere.MieAnisotropy = atmosphereJson.value("MieAnisotropy", atmosphere.MieAnisotropy);
+                atmosphere.OzoneScale = atmosphereJson.value("OzoneScale", atmosphere.OzoneScale);
+                atmosphere.GroundAlbedo = atmosphereJson.value("GroundAlbedo", atmosphere.GroundAlbedo);
+            }
         }
 
-        if (data["Scene"].contains("Bloom"))
+        if (data["Scene"].contains("Exposure"))
+        {
+            const auto& exposureJson = data["Scene"]["Exposure"];
+            auto& exposure = m_SceneContext->GetExposureSettings();
+
+            exposure.Mode = ExposureModeFromString(exposureJson.value("Mode", std::string(ExposureModeToString(exposure.Mode))));
+            exposure.EV100 = exposureJson.value("EV100", exposure.EV100);
+            exposure.Compensation = exposureJson.value("Compensation", exposure.Compensation);
+            exposure.MinEV100 = exposureJson.value("MinEV100", exposure.MinEV100);
+            exposure.MaxEV100 = exposureJson.value("MaxEV100", exposure.MaxEV100);
+            exposure.AdaptationSpeedUp = exposureJson.value("AdaptationSpeedUp", exposure.AdaptationSpeedUp);
+            exposure.AdaptationSpeedDown = exposureJson.value("AdaptationSpeedDown", exposure.AdaptationSpeedDown);
+        }
+
+        if (data["Scene"].contains("Tonemap"))
+        {
+            auto& tonemap = m_SceneContext->GetTonemapSettings();
+            tonemap.Operator =
+                TonemapperFromString(data["Scene"]["Tonemap"].value("Operator", std::string(TonemapperToString(tonemap.Operator))));
+        }
+
+        // Version 1 bloom used a brightness threshold; the energy-conserving bloom starts from its defaults instead.
+        if (data["Scene"].contains("Bloom") && version >= 2)
         {
             const auto& bloomJson = data["Scene"]["Bloom"];
             auto& bloom = m_SceneContext->GetBloomSettings();
 
-            if (bloomJson.contains("Threshold"))
-                bloom.Threshold = bloomJson["Threshold"].get<float>();
-            if (bloomJson.contains("Knee"))
-                bloom.Knee = bloomJson["Knee"].get<float>();
-            if (bloomJson.contains("Intensity"))
-                bloom.Intensity = bloomJson["Intensity"].get<float>();
-            if (bloomJson.contains("Radius"))
-                bloom.Radius = bloomJson["Radius"].get<float>();
+            bloom.Intensity = bloomJson.value("Intensity", bloom.Intensity);
+            bloom.Radius = bloomJson.value("Radius", bloom.Radius);
         }
 
-        if (data["Scene"].contains("Ssao"))
+        // Version 1 lit scenes in unitless intensities with a linear exposure multiplier. Keep their brightness by
+        // expressing the same light in physical units under an equivalent manual exposure (lights follow below).
+        if (version < 2)
         {
-            const auto& ssaoJson = data["Scene"]["Ssao"];
-            auto& ssao = m_SceneContext->GetSsaoSettings();
+            const auto& envJson = data["Scene"].contains("Environment") ? data["Scene"]["Environment"] : json::object();
+            const float legacyExposure = glm::max(envJson.value("Exposure", 1.0f), 1e-4f);
 
-            if (ssaoJson.contains("Radius"))
-                ssao.Radius = ssaoJson["Radius"].get<float>();
-            if (ssaoJson.contains("Bias"))
-                ssao.Bias = ssaoJson["Bias"].get<float>();
-            if (ssaoJson.contains("Power"))
-                ssao.Power = ssaoJson["Power"].get<float>();
-            if (ssaoJson.contains("Intensity"))
-                ssao.Intensity = ssaoJson["Intensity"].get<float>();
+            m_SceneContext->GetEnvironmentSettings().Intensity = envJson.value("AmbientIntensity", 1.0f) * s_LegacyLightScale;
+
+            auto& exposure = m_SceneContext->GetExposureSettings();
+            exposure.Mode = ExposureMode::Manual;
+            exposure.EV100 = s_LegacyEV100 - glm::log2(legacyExposure);
+        }
+
+        // Scenes from before GTAO stored "Ssao"; its radius and intensity carry over.
+        const char* ambientOcclusionKey = data["Scene"].contains("AmbientOcclusion") ? "AmbientOcclusion" : "Ssao";
+        if (data["Scene"].contains(ambientOcclusionKey))
+        {
+            const auto& aoJson = data["Scene"][ambientOcclusionKey];
+            auto& ambientOcclusion = m_SceneContext->GetAmbientOcclusionSettings();
+
+            ambientOcclusion.Enabled = aoJson.value("Enabled", ambientOcclusion.Enabled);
+            ambientOcclusion.Radius = aoJson.value("Radius", ambientOcclusion.Radius);
+            ambientOcclusion.Falloff = aoJson.value("Falloff", ambientOcclusion.Falloff);
+            ambientOcclusion.Intensity = aoJson.value("Intensity", ambientOcclusion.Intensity);
+
+            if (std::string_view(ambientOcclusionKey) == "AmbientOcclusion")
+            {
+                ambientOcclusion.Power = aoJson.value("Power", ambientOcclusion.Power);
+                const uint32_t quality = aoJson.value("Quality", static_cast<uint32_t>(ambientOcclusion.Quality));
+                ambientOcclusion.Quality = static_cast<AmbientOcclusionQuality>(glm::min(quality, 3u));
+            }
+        }
+
+        if (data["Scene"].contains("Shadows"))
+        {
+            const auto& shadowJson = data["Scene"]["Shadows"];
+            auto& shadows = m_SceneContext->GetShadowSettings();
+
+            shadows.ContactShadows = shadowJson.value("ContactShadows", shadows.ContactShadows);
+            shadows.ContactShadowLength = shadowJson.value("ContactShadowLength", shadows.ContactShadowLength);
+        }
+
+        if (data["Scene"].contains("VolumetricFog"))
+        {
+            const auto& fogJson = data["Scene"]["VolumetricFog"];
+            auto& fog = m_SceneContext->GetVolumetricFogSettings();
+
+            fog.Enabled = fogJson.value("Enabled", fog.Enabled);
+            fog.Density = fogJson.value("Density", fog.Density);
+            fog.HeightFalloff = fogJson.value("HeightFalloff", fog.HeightFalloff);
+            fog.BaseHeight = fogJson.value("BaseHeight", fog.BaseHeight);
+            fog.Albedo = fogJson.value("Albedo", fog.Albedo);
+            fog.Anisotropy = fogJson.value("Anisotropy", fog.Anisotropy);
+            fog.MaxDistance = fogJson.value("MaxDistance", fog.MaxDistance);
+        }
+
+        if (data["Scene"].contains("AntiAliasing"))
+        {
+            auto& antiAliasing = m_SceneContext->GetAntiAliasingSettings();
+            const uint32_t mode = data["Scene"]["AntiAliasing"].value("Mode", static_cast<uint32_t>(antiAliasing.Mode));
+            antiAliasing.Mode = static_cast<AntiAliasingMode>(glm::min(mode, 1u));
+        }
+
+        if (data["Scene"].contains("Reflections"))
+        {
+            const auto& reflectionJson = data["Scene"]["Reflections"];
+            auto& reflections = m_SceneContext->GetReflectionSettings();
+
+            reflections.Enabled = reflectionJson.value("Enabled", reflections.Enabled);
+            reflections.MaxRoughness = reflectionJson.value("MaxRoughness", reflections.MaxRoughness);
+            reflections.Thickness = reflectionJson.value("Thickness", reflections.Thickness);
+            const uint32_t quality = reflectionJson.value("Quality", static_cast<uint32_t>(reflections.Quality));
+            reflections.Quality = static_cast<ReflectionQuality>(glm::min(quality, 3u));
         }
 
         auto& entities = data["Scene"]["Entities"];
@@ -339,16 +519,26 @@ namespace Eppo
             {
                 auto& c = entity["DirectionalLightComponent"];
                 auto& nc = newEntity.AddComponent<DirectionalLightComponent>();
-                nc.Color = c["Color"].get<glm::vec3>();
-                nc.Intensity = c["Intensity"].get<float>();
+                nc.Color = c.value("Color", nc.Color);
+                nc.Intensity = c.value("Intensity", nc.Intensity);
+                nc.AngularDiameter = c.value("AngularDiameter", nc.AngularDiameter);
+
+                // Unitless intensity -> lux
+                if (version < 2)
+                    nc.Intensity = c.value("Intensity", 1.0f) * s_LegacyLightScale;
             }
 
             if (entity.contains("PointLightComponent"))
             {
                 auto& c = entity["PointLightComponent"];
                 auto& nc = newEntity.AddComponent<PointLightComponent>();
-                nc.Color = c["Color"].get<glm::vec3>();
-                nc.Intensity = c["Intensity"].get<float>();
+                nc.Color = c.value("Color", nc.Color);
+                nc.Intensity = c.value("Intensity", nc.Intensity);
+                nc.Range = c.value("Range", nc.Range);
+
+                // Unitless intensity was applied like candela; store it as luminous power (lm = cd * 4pi).
+                if (version < 2)
+                    nc.Intensity = c.value("Intensity", 10.0f) * s_LegacyLightScale * 4.0f * glm::pi<float>();
             }
 
             if (entity.contains("ScriptComponent"))
@@ -485,6 +675,7 @@ namespace Eppo
             const auto& c = entity.GetComponent<DirectionalLightComponent>();
             e["DirectionalLightComponent"]["Color"] = c.Color;
             e["DirectionalLightComponent"]["Intensity"] = c.Intensity;
+            e["DirectionalLightComponent"]["AngularDiameter"] = c.AngularDiameter;
         }
 
         if (entity.HasComponent<PointLightComponent>())
@@ -492,6 +683,7 @@ namespace Eppo
             const auto& c = entity.GetComponent<PointLightComponent>();
             e["PointLightComponent"]["Color"] = c.Color;
             e["PointLightComponent"]["Intensity"] = c.Intensity;
+            e["PointLightComponent"]["Range"] = c.Range;
         }
 
         if (entity.HasComponent<RelationshipComponent>())

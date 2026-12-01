@@ -1,6 +1,8 @@
 #include "TestSupport/EppoTest.h"
 #include "TestSupport/AppHarness.h"
 
+#include "Renderer/Buffer/StorageBuffer.h"
+#include "Renderer/Buffer/UniformBuffer.h"
 #include "Renderer/DescriptorManager.h"
 #include "Renderer/DeviceManager.h"
 #include "Renderer/Framebuffer.h"
@@ -10,35 +12,35 @@
 #include "Renderer/Renderer.h"
 #include "Renderer/Sampler.h"
 #include "Renderer/Shader.h"
-#include "Renderer/StorageBuffer.h"
-#include "Renderer/UniformBuffer.h"
 
 using namespace Eppo;
 
 namespace
 {
-	auto MakeGeometryPipeline() -> Ref<Pipeline>
-	{
-		const auto& renderer = DeviceManager::Get()->GetRenderer();
+    auto MakeGeometryPipeline() -> Ref<Pipeline>
+    {
+        const auto& renderer = DeviceManager::Get()->GetRenderer();
 
-		const FramebufferSpecification framebufferSpec{
-			.Width = 256,
-			.Height = 256,
-			.Attachments = { nvrhi::Format::RGBA8_UNORM, nvrhi::Format::D32 },
-			.DebugName = "Framebuffer RenderPassTest",
-		};
+        // Mirrors the G-buffer SceneRenderer builds for the geometry pass (layout in Includes/gbuffer.hlsli).
+        const FramebufferSpecification framebufferSpec{
+            .Width = 256,
+            .Height = 256,
+            .Attachments = { nvrhi::Format::SRGBA8_UNORM, nvrhi::Format::RGBA16_FLOAT, nvrhi::Format::RGBA8_UNORM,
+                            nvrhi::Format::RGBA16_FLOAT, nvrhi::Format::RGBA8_UNORM, nvrhi::Format::D32 },
+            .DebugName = "Framebuffer RenderPassTest",
+        };
 
-		const auto framebuffer = CreateRef<Framebuffer>(framebufferSpec);
+        const auto framebuffer = CreateRef<Framebuffer>(framebufferSpec);
 
-		const PipelineSpecification pipelineSpec{
-			.Shader = renderer->GetShader("geometry"),
-			.CullMode = nvrhi::RasterCullMode::Front,
-			.DepthTestEnable = true,
-			.DepthWriteEnable = true,
-		};
+        const PipelineSpecification pipelineSpec{
+            .Shader = renderer->GetShader("geometry"),
+            .CullMode = nvrhi::RasterCullMode::Front,
+            .DepthTestEnable = true,
+            .DepthWriteEnable = true,
+        };
 
-		return CreateRef<Pipeline>(pipelineSpec, framebuffer->GetFramebuffer()->getFramebufferInfo());
-	}
+        return CreateRef<Pipeline>(pipelineSpec, framebuffer->GetFramebuffer()->getFramebufferInfo());
+    }
 
     auto MakeCompositePipeline() -> Ref<Pipeline>
     {
@@ -63,9 +65,10 @@ namespace
 
     auto MakeSharedBindingPipeline() -> Ref<Pipeline>
     {
-        const auto shader = Shader::Create(ShaderSpecification{
-            .Name = "SharedLogicalBindingRenderPassTest",
-            .Source = R"(
+        const auto shader = Shader::Create(
+            ShaderSpecification{
+                .Name = "SharedLogicalBindingRenderPassTest",
+                .Source = R"(
 struct Input
 {
 float3 Position : POSITION0;
@@ -89,7 +92,8 @@ float4 PSMain() : SV_Target
 return float4(1.0, 1.0, 1.0, 1.0);
 }
 )",
-        });
+            }
+        );
 
         const FramebufferSpecification framebufferSpec{
             .Width = 256,
@@ -109,43 +113,18 @@ return float4(1.0, 1.0, 1.0, 1.0);
         );
     }
 
-    auto SetGeometryInputs(
-        RenderPass& pass,
-        const Ref<UniformBuffer>& camera,
-        const Ref<UniformBuffer>& lights,
-        const Ref<UniformBuffer>& environment,
-        const Ref<StorageBuffer>& instances
-    ) -> void
+    auto SetGeometryInputs(RenderPass& pass, const Ref<UniformBuffer>& camera, const Ref<StorageBuffer>& instances) -> void
     {
-        const auto shadow = CreateRef<UniformBuffer>(4096, "TestCB Shadow");
         const auto drawData = CreateRef<StorageBuffer>(80, 80, "TestSB Draw Data");
-        const auto materialData = CreateRef<StorageBuffer>(80, 80, "TestSB Material Data");
-        const auto materialSampler = Sampler::Create();
-        const auto ssao = CreateRef<UniformBuffer>(sizeof(glm::vec4) * 34, "TestCB Ssao");
-        const auto ssaoTex = CreateRef<Image>(ImageSpecification{
-            .ImageFormat = nvrhi::Format::RGBA8_UNORM,
-            .Width = 4,
-            .Height = 4,
-            .DebugName = "Image RenderPassTest Ssao",
-        });
-        const auto ssaoSampler = Sampler::Create();
-
-        pass.SetInput(0, 0, materialSampler);
-        pass.SetInput(0, 1, ssaoSampler);
+        const auto materialData = CreateRef<StorageBuffer>(208, 208, "TestSB Material Data");
         pass.SetInput(0, 0, instances);
-        pass.SetInput(0, 1, shadow);
         pass.SetInput(0, 1, drawData);
-        pass.SetInput(0, 2, camera);
+        pass.SetInput(0, 1, camera);
         pass.SetInput(0, 2, materialData);
-        pass.SetInput(0, 3, lights);
-        pass.SetInput(0, 3, ssaoTex);
-        pass.SetInput(0, 4, environment);
-        pass.SetInput(0, 5, ssao);
     }
 
-    [[nodiscard]] auto FindBinding(
-        const nvrhi::BindingSetDesc& desc, const uint32_t slot, const nvrhi::ResourceType type
-    ) -> const nvrhi::BindingSetItem*
+    [[nodiscard]] auto FindBinding(const nvrhi::BindingSetDesc& desc, const uint32_t slot, const nvrhi::ResourceType type)
+        -> const nvrhi::BindingSetItem*
     {
         const auto it = std::ranges::find_if(
             desc.bindings,
@@ -159,73 +138,103 @@ return float4(1.0, 1.0, 1.0, 1.0);
 
     [[nodiscard]] auto MakeTestImage() -> Ref<Image>
     {
-        return CreateRef<Image>(ImageSpecification{
-            .ImageFormat = nvrhi::Format::RGBA8_UNORM,
-            .Width = 4,
-            .Height = 4,
-            .DebugName = "Image RenderPassTest",
-        });
+        return Image::Create(
+            ImageSpecification{
+                .ImageFormat = nvrhi::Format::RGBA8_UNORM,
+                .Width = 4,
+                .Height = 4,
+                .DebugName = "Image RenderPassTest",
+            }
+        );
     }
 }
 
 TEST(Renderer, RenderPass_ConstructionStoresSpecification)
 {
-	const RenderPass pass(RenderPassSpecification{
-		.Name = "TestPass",
-	    .Pipeline = MakeGeometryPipeline(),
-		.ClearColorOnLoad = true,
-		.ClearDepthOnLoad = false,
-	});
+    if (!Testing::AppHarness::IsAvailable())
+        return;
 
-	EXPECT_EQ(std::string("TestPass"), pass.GetName());
+    const RenderPass pass(
+        RenderPassSpecification{
+            .Name = "TestPass",
+            .Pipeline = MakeGeometryPipeline(),
+            .ClearColorOnLoad = true,
+            .ClearDepthOnLoad = false,
+        }
+    );
+
+    EXPECT_EQ(std::string("TestPass"), pass.GetName());
     EXPECT_TRUE(pass.GetSpecification().Pipeline);
-	EXPECT_TRUE(pass.GetSpecification().ClearColorOnLoad);
-	EXPECT_TRUE(!pass.GetSpecification().ClearDepthOnLoad);
+    EXPECT_TRUE(pass.GetSpecification().ClearColorOnLoad);
+    EXPECT_TRUE(!pass.GetSpecification().ClearDepthOnLoad);
 }
 
-TEST(Renderer, RenderPass_DefaultConstructionHasNoPipelineOrBindingSets)
+// Pure CPU (no device): Core suite, so headless CI runs it.
+TEST(Core, RenderPass_DefaultConstructionHasNoPipelineOrBindingSets)
 {
-	const RenderPass pass;
+    const RenderPass pass;
 
-	EXPECT_TRUE(!pass.GetPipeline());
-	EXPECT_TRUE(pass.GetBindingSets().empty());
+    EXPECT_TRUE(!pass.GetPipeline());
+    EXPECT_TRUE(pass.GetBindingSets().empty());
 }
 
-TEST(Renderer, RenderPass_StatisticsAreOwnedAndMutable)
+// Per-pass statistics are summed into the frame totals, so every counter must accumulate.
+// Pure CPU (no device): Core suite, so headless CI runs it.
+TEST(Core, RenderPass_PassStatisticsAccumulateEveryCounter)
 {
-    RenderPass pass;
-    pass.GetStatistics().DrawCalls = 3;
-    pass.GetStatistics().Instances = 7;
+    PassStatistics total{
+        .DrawCalls = 1,
+        .Meshes = 2,
+        .Submeshes = 3,
+        .Instances = 4,
+        .Vertices = 5,
+        .Indices = 6,
+        .Dispatches = 7,
+    };
+    const PassStatistics pass{
+        .DrawCalls = 10,
+        .Meshes = 20,
+        .Submeshes = 30,
+        .Instances = 40,
+        .Vertices = 50,
+        .Indices = 60,
+        .Dispatches = 70,
+    };
 
-    const auto& constPass = pass;
-    EXPECT_EQ(3u, constPass.GetStatistics().DrawCalls);
-    EXPECT_EQ(7u, constPass.GetStatistics().Instances);
+    const PassStatistics& result = total += pass;
+
+    EXPECT_EQ(&total, &result);
+    EXPECT_EQ(11u, total.DrawCalls);
+    EXPECT_EQ(22u, total.Meshes);
+    EXPECT_EQ(33u, total.Submeshes);
+    EXPECT_EQ(44u, total.Instances);
+    EXPECT_EQ(55u, total.Vertices);
+    EXPECT_EQ(66u, total.Indices);
+    EXPECT_EQ(77u, total.Dispatches);
 }
 
 TEST(Renderer, RenderPass_BakeMergesBoundAndBindlessSetsWithoutGaps)
 {
-	if (!Testing::AppHarness::IsAvailable())
-		return;
+    if (!Testing::AppHarness::IsAvailable())
+        return;
 
-	const auto pipeline = MakeGeometryPipeline();
-	const auto camera = CreateRef<UniformBuffer>(4096, "TestCB Camera");
-	const auto lights = CreateRef<UniformBuffer>(4096, "TestCB Lights");
-	const auto environment = CreateRef<UniformBuffer>(4096, "TestCB Environment");
-	const auto instances = CreateRef<StorageBuffer>(sizeof(glm::mat4), 4096, "TestSSBO Instances");
+    const auto pipeline = MakeGeometryPipeline();
+    const auto camera = CreateRef<UniformBuffer>(4096, "TestCB Camera");
+    const auto instances = CreateRef<StorageBuffer>(sizeof(glm::mat4), 4096, "TestSSBO Instances");
 
-	RenderPass pass(RenderPassSpecification{ .Name = "Geometry", .Pipeline = pipeline });
-    SetGeometryInputs(pass, camera, lights, environment, instances);
-	pass.Bake();
+    RenderPass pass(RenderPassSpecification{ .Name = "Geometry", .Pipeline = pipeline });
+    SetGeometryInputs(pass, camera, instances);
+    pass.Bake();
 
-	const auto& descriptorManager = DeviceManager::Get()->GetRenderer()->GetDescriptorManager();
-	const auto& bindingSets = pass.GetBindingSets();
+    const auto& descriptorManager = DeviceManager::Get()->GetRenderer()->GetDescriptorManager();
+    const auto& bindingSets = pass.GetBindingSets();
 
-	EXPECT_EQ(3u, static_cast<uint32_t>(bindingSets.size()));
-	EXPECT_TRUE(bindingSets[0] != nullptr);
-	EXPECT_TRUE(bindingSets[0]->getDesc() != nullptr);
-	EXPECT_EQ(1ul, bindingSets[0]->GetRefCount());
-	EXPECT_TRUE(bindingSets[1] == descriptorManager->GetResourceDT().Get());
-	EXPECT_TRUE(bindingSets[2] == descriptorManager->GetSamplerDT().Get());
+    EXPECT_EQ(3u, static_cast<uint32_t>(bindingSets.size()));
+    EXPECT_TRUE(bindingSets[0] != nullptr);
+    EXPECT_TRUE(bindingSets[0]->getDesc() != nullptr);
+    EXPECT_EQ(1ul, bindingSets[0]->GetRefCount());
+    EXPECT_TRUE(bindingSets[1] == descriptorManager->GetResourceDT().Get());
+    EXPECT_TRUE(bindingSets[2] == descriptorManager->GetSamplerDT().Get());
 }
 
 TEST(Renderer, RenderPass_BakeDerivesPushConstantsFromShaderReflection)
@@ -235,12 +244,10 @@ TEST(Renderer, RenderPass_BakeDerivesPushConstantsFromShaderReflection)
 
     const auto pipeline = MakeGeometryPipeline();
     const auto camera = CreateRef<UniformBuffer>(4096, "TestCB Camera");
-    const auto lights = CreateRef<UniformBuffer>(4096, "TestCB Lights");
-    const auto environment = CreateRef<UniformBuffer>(4096, "TestCB Environment");
     const auto instances = CreateRef<StorageBuffer>(sizeof(glm::mat4), 4096, "TestSSBO Instances");
 
     RenderPass pass(RenderPassSpecification{ .Name = "Geometry", .Pipeline = pipeline });
-    SetGeometryInputs(pass, camera, lights, environment, instances);
+    SetGeometryInputs(pass, camera, instances);
     pass.Bake();
 
     const auto& pushConstants = pipeline->GetSpecification().Shader->GetPushConstants();
@@ -256,12 +263,10 @@ TEST(Renderer, RenderPass_InputsPersistAcrossForcedRebake)
         return;
 
     const auto camera = CreateRef<UniformBuffer>(4096, "TestCB Camera");
-    const auto lights = CreateRef<UniformBuffer>(4096, "TestCB Lights");
-    const auto environment = CreateRef<UniformBuffer>(4096, "TestCB Environment");
     const auto instances = CreateRef<StorageBuffer>(sizeof(glm::mat4), 4096, "TestSSBO Instances");
 
     RenderPass pass(RenderPassSpecification{ .Name = "Geometry", .Pipeline = MakeGeometryPipeline() });
-    SetGeometryInputs(pass, camera, lights, environment, instances);
+    SetGeometryInputs(pass, camera, instances);
     pass.Bake();
 
     const nvrhi::BindingSetHandle firstSet = pass.GetBindingSets().at(0);
@@ -280,12 +285,10 @@ TEST(Renderer, RenderPass_BakeRebuildsWhenStorageBufferGrows)
         return;
 
     const auto camera = CreateRef<UniformBuffer>(4096, "TestCB Camera");
-    const auto lights = CreateRef<UniformBuffer>(4096, "TestCB Lights");
-    const auto environment = CreateRef<UniformBuffer>(4096, "TestCB Environment");
     const auto instances = CreateRef<StorageBuffer>(sizeof(glm::mat4), sizeof(glm::mat4), "TestSSBO Instances");
 
     RenderPass pass(RenderPassSpecification{ .Name = "Geometry", .Pipeline = MakeGeometryPipeline() });
-    SetGeometryInputs(pass, camera, lights, environment, instances);
+    SetGeometryInputs(pass, camera, instances);
     pass.Bake();
 
     const nvrhi::BindingSetHandle firstSet = pass.GetBindingSets().at(0);
@@ -305,12 +308,10 @@ TEST(Renderer, RenderPass_SetInputBuildsBufferItemsMatchingResourceType)
         return;
 
     const auto camera = CreateRef<UniformBuffer>(4096, "TestCB Camera");
-    const auto lights = CreateRef<UniformBuffer>(4096, "TestCB Lights");
-    const auto environment = CreateRef<UniformBuffer>(4096, "TestCB Environment");
     const auto instances = CreateRef<StorageBuffer>(sizeof(glm::mat4), 4096, "TestSSBO Instances");
 
     RenderPass pass(RenderPassSpecification{ .Name = "Geometry", .Pipeline = MakeGeometryPipeline() });
-    SetGeometryInputs(pass, camera, lights, environment, instances);
+    SetGeometryInputs(pass, camera, instances);
     pass.Bake();
 
     const auto& desc = *pass.GetBindingSets().at(0)->getDesc();
@@ -398,13 +399,11 @@ TEST(Renderer, RenderPass_SetInputReplacesMatchingBindingAndType)
         return;
 
     const auto camera = CreateRef<UniformBuffer>(4096, "TestCB Camera");
-    const auto lights = CreateRef<UniformBuffer>(4096, "TestCB Lights");
-    const auto environment = CreateRef<UniformBuffer>(4096, "TestCB Environment");
     const auto firstInstances = CreateRef<StorageBuffer>(sizeof(glm::mat4), 4096, "TestSSBO First Instances");
     const auto secondInstances = CreateRef<StorageBuffer>(sizeof(glm::mat4), 4096, "TestSSBO Second Instances");
 
     RenderPass pass(RenderPassSpecification{ .Name = "Geometry", .Pipeline = MakeGeometryPipeline() });
-    SetGeometryInputs(pass, camera, lights, environment, firstInstances);
+    SetGeometryInputs(pass, camera, firstInstances);
     pass.SetInput(0, 0, secondInstances);
     pass.Bake();
 

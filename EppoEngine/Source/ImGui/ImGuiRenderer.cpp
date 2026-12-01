@@ -3,10 +3,8 @@
 
 #include "Renderer/DescriptorManager.h"
 #include "Renderer/DeviceManager.h"
+#include "Renderer/GpuMemoryTracker.h"
 #include "Renderer/Renderer.h"
-
-// TODO: TEMPORARY
-#include "Platform/Vulkan/Swapchain.h"
 
 #include <glm/glm.hpp>
 #include <imgui.h>
@@ -14,14 +12,6 @@
 
 namespace Eppo
 {
-    struct ImGuiViewportData
-    {
-        bool WindowOwned = false;
-        bool FrameAcquired = false;
-        Ref<Swapchain> Swapchain = nullptr;
-        ScopedPtr<ImGuiRenderer> Renderer = nullptr;
-    };
-
     ImGuiRenderer::ImGuiRenderer()
     {
         const auto& dm = DeviceManager::Get();
@@ -67,7 +57,7 @@ namespace Eppo
         EP_ASSERT(m_FontSampler);
 
         // Command list
-        m_CommandList = device->createCommandList();
+        m_CommandList = GpuMemoryTracker::Track(device->createCommandList());
     }
 
     auto ImGuiRenderer::Resize() -> void
@@ -99,7 +89,7 @@ namespace Eppo
             .debugName = "ImGui Font Texture",
         };
 
-        m_FontTexture = device->createTexture(textureDesc);
+        m_FontTexture = GpuMemoryTracker::Track(device->createTexture(textureDesc));
         EP_ASSERT(m_FontTexture);
 
         m_CommandList->open();
@@ -115,13 +105,8 @@ namespace Eppo
 
     auto ImGuiRenderer::RenderToSwapchain(ImGuiViewport* viewport, const Ref<Swapchain>& swapchain, const bool clearSwapchainTarget) -> void
     {
-        Renderer::Submit(
-            [this, viewport, swapchain, clearSwapchainTarget]()
-            {
-                EP_PROFILE_FN("ImGuiRenderer::RenderToSwapchain");
-                Render(viewport, GetOrCreateRenderPass(swapchain), clearSwapchainTarget);
-            }
-        );
+        EP_PROFILE_FN("ImGuiRenderer::RenderToSwapchain");
+        Render(viewport, GetOrCreateRenderPass(swapchain), clearSwapchainTarget);
     }
 
     auto ImGuiRenderer::Render(ImGuiViewport* viewport, const Ref<RenderPass>& renderPass, const bool clearTarget) -> void
@@ -323,12 +308,19 @@ namespace Eppo
             idxDst += drawList->IdxBuffer.Size;
         }
 
-        m_RenderCommandBuffer.GetCommandList()->writeBuffer(
-            m_VertexBuffer, m_LocalVertexData.data(), m_LocalVertexData.size() * sizeof(ImDrawVert)
-        );
-        m_RenderCommandBuffer.GetCommandList()->writeBuffer(
-            m_IndexBuffer, m_LocalIndexData.data(), m_LocalIndexData.size() * sizeof(ImDrawIdx)
-        );
+        if (!m_LocalVertexData.empty())
+        {
+            m_RenderCommandBuffer.GetCommandList()->writeBuffer(
+                m_VertexBuffer, m_LocalVertexData.data(), m_LocalVertexData.size() * sizeof(ImDrawVert)
+            );
+        }
+
+        if (!m_LocalIndexData.empty())
+        {
+            m_RenderCommandBuffer.GetCommandList()->writeBuffer(
+                m_IndexBuffer, m_LocalIndexData.data(), m_LocalIndexData.size() * sizeof(ImDrawIdx)
+            );
+        }
     }
 
     auto ImGuiRenderer::ReallocateBuffer(const uint64_t size, const bool indexBuffer) -> nvrhi::BufferHandle
@@ -346,7 +338,7 @@ namespace Eppo
             .keepInitialState = true,
         };
 
-        return device->createBuffer(bufferDesc);
+        return GpuMemoryTracker::Track(device->createBuffer(bufferDesc));
     }
 
     auto ImGuiRenderer::GetOrCreateRenderPass(const Ref<Swapchain>& swapchain) -> const Ref<RenderPass>&

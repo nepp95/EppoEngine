@@ -16,10 +16,42 @@ namespace Eppo
     namespace
     {
         constexpr std::array s_EngineShaderNames{
-            "bloomDownSample", "bloomUpSample", "bloomComposite", "composite",         "geometry",
-            "imgui",           "shadowDepth",   "skybox",         "ssaoPrepass",       "ssao",
-            "ssaoBlur",        "tonemap",       "wireframe",      "iblEquirectToCube", "iblEnvironmentMip",
-            "iblIrradiance",   "iblPrefilter",  "iblBrdfLut",
+            // Scene
+            "geometry",
+            "shadowDepth",
+            "lighting",
+            "skybox",
+            "gtaoDepth",
+            "gtaoMain",
+            "gtaoDenoise",
+            "contactShadows",
+            "ssrHiZ",
+            "ssrTrace",
+            "volumetricFogInject",
+            "volumetricFogIntegrate",
+            "volumetricFogApply",
+            "forward",
+            "taaResolve",
+            "wireframe",
+            // Image based lighting
+            "atmosphereTransmittance",
+            "atmosphereMultiScattering",
+            "atmosphereSkyView",
+            "iblDfgLut",
+            "iblSkyToCube",
+            "iblEnvironmentMip",
+            "iblIrradiance",
+            "iblPrefilter",
+            // Post-processing
+            "exposureHistogram",
+            "exposureAdapt",
+            "bloomDownSample",
+            "bloomUpSample",
+            "downsample",
+            "tonemap",
+            // Presentation and UI
+            "composite",
+            "imgui",
         };
     }
 
@@ -54,14 +86,13 @@ namespace Eppo
 
     auto Renderer::Init() -> void
     {
-        m_CompositeSampler = Sampler::Create(
+        m_CompositeSampler = GetSampler(
             {
                 .AddressModeU = nvrhi::SamplerAddressMode::Clamp,
                 .AddressModeV = nvrhi::SamplerAddressMode::Clamp,
                 .AddressModeW = nvrhi::SamplerAddressMode::Clamp,
             }
         );
-
         m_CompositeCommandBuffer = CreateRef<RenderCommandBuffer>();
     }
 
@@ -129,6 +160,12 @@ namespace Eppo
         commandBuffer->GetCommandList()->clearState();
     }
 
+    auto Renderer::ReleaseSwapchainResources() -> void
+    {
+        m_CompositePasses.clear();
+        m_CompositeFramebuffers.clear();
+    }
+
     auto Renderer::CompositeToSwapchain(const Ref<Image>& image) -> void
     {
         EP_PROFILE_FN("Renderer::CompositeToSwapchain");
@@ -194,6 +231,22 @@ namespace Eppo
     auto Renderer::GetShader(const std::string& name) const -> Ref<Shader>
     {
         return m_ShaderLibrary.Get(name);
+    }
+
+    auto Renderer::GetSampler(const SamplerSpecification& specification) -> Ref<Sampler>
+    {
+        const uint64_t key = specification.GetKey();
+
+        if (const auto it = m_Samplers.find(key); it != m_Samplers.end())
+            return it->second;
+
+        const std::scoped_lock lock(m_SamplerMutex);
+        if (const auto it = m_Samplers.find(key); it != m_Samplers.end())
+            return it->second;
+
+        const auto sampler = Sampler::Create(specification, m_DescriptorManager);
+        m_Samplers.emplace(key, sampler);
+        return sampler;
     }
 
     auto Renderer::GetDescriptorManager() const -> const Ref<DescriptorManager>&

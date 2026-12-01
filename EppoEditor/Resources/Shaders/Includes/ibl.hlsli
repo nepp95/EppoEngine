@@ -1,6 +1,8 @@
 #ifndef IBL_HLSLI
 #define IBL_HLSLI
 
+#include "common.hlsli"
+
 float2 Hammersley(uint i, uint N)
 {
 	uint bits = i;

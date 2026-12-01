@@ -1,11 +1,13 @@
 #pragma once
 
+#include "Renderer/Buffer/StorageBuffer.h"
+#include "Renderer/Buffer/UniformBuffer.h"
 #include "Renderer/DeviceManager.h"
 #include "Renderer/Image.h"
-#include "Renderer/StorageBuffer.h"
-#include "Renderer/UniformBuffer.h"
 
 #include <nvrhi/nvrhi.h>
+
+#include <deque>
 
 namespace Eppo
 {
@@ -41,13 +43,28 @@ namespace Eppo
     public:
         explicit DescriptorManager();
 
+        static constexpr uint32_t s_MaxSlots = 16384;
+        // DX12 gives the whole device one shader-visible sampler heap of 2048 descriptors, shared by every sampler
+        // table and binding set. Growing a table holds the old and new ranges at once, so a cap near 2048 can never be
+        // reached there. Samplers are deduplicated by Renderer::GetSampler, so real use needs only a handful.
+        static constexpr uint32_t s_MaxSamplerSlots = 512;
+
+        // Released slots the GPU may still read, waiting for every command list submitted before the release to finish.
+        struct RetiredBatch
+        {
+            nvrhi::EventQueryHandle Query = nullptr;
+            std::vector<uint32_t> Slots;
+        };
+
         struct Heap
         {
             nvrhi::BindingLayoutHandle BindingLayout = nullptr;
             nvrhi::DescriptorTableHandle DescriptorTable = nullptr;
             uint32_t Capacity = 0;
             uint32_t NextFreeSlot = 0;
-            std::vector<uint32_t> FreeList;
+            std::vector<uint32_t> FreeList; // Safe to reuse
+            std::vector<uint32_t> Retired; // Released since the last CollectGarbage
+            std::deque<RetiredBatch> InFlight; // Retired slots waiting on the GPU, oldest first
             std::mutex Mutex;
         };
 
@@ -81,24 +98,29 @@ namespace Eppo
         }
 
         [[nodiscard]] auto Register(const Ref<Sampler>& resource) -> BindlessHandle;
+        // Read-write (UAV) view of one mip of a storage image, spanning all of its array slices.
+        [[nodiscard]] auto RegisterStorage(const Ref<Image>& image, uint32_t mipLevel) -> BindlessHandle;
 
         [[nodiscard]] auto GetResourceHeap() const -> const ScopedPtr<Heap>& { return m_ResourceHeap; }
         [[nodiscard]] auto GetSamplerHeap() const -> const ScopedPtr<Heap>& { return m_SamplerHeap; }
         [[nodiscard]] auto GetResourceDT() const -> nvrhi::DescriptorTableHandle;
         [[nodiscard]] auto GetSamplerDT() const -> nvrhi::DescriptorTableHandle;
 
+        // Call once per frame, after the frame's command lists are submitted. A released slot is only handed out again
+        // once the GPU has finished all work submitted before this call: rewriting a descriptor that an in-flight frame
+        // still reads gives that frame the wrong resource, and on DX12 a mismatched view type can hang the GPU.
+        auto CollectGarbage() -> void;
+
     private:
         auto Release(BindlessHeapType type, uint32_t index) const -> void;
 
         // Internally reallocates the descriptor table if necessary
         static auto GetNextSlot(nvrhi::IDevice* device, const ScopedPtr<Heap>& heap) -> uint32_t;
+        static auto CollectGarbage(nvrhi::IDevice* device, const ScopedPtr<Heap>& heap) -> void;
 
     private:
         ScopedPtr<Heap> m_ResourceHeap = nullptr;
         ScopedPtr<Heap> m_SamplerHeap = nullptr;
-
-        static constexpr uint32_t s_MaxSlots = 16384;
-        static constexpr uint32_t s_MaxSamplerSlots = 2048; // Limited by DX12
 
         friend struct BindlessHandle;
     };

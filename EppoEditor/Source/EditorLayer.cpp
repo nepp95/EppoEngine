@@ -1,6 +1,7 @@
 #include "EditorLayer.h"
 
 #include "Panels/ContentBrowserPanel.h"
+#include "Panels/GpuMemoryPanel.h"
 #include "Panels/LogPanel.h"
 #include "Panels/PropertyPanel.h"
 #include "Panels/SceneHierarchyPanel.h"
@@ -14,6 +15,7 @@ namespace Eppo
     namespace
     {
         constexpr const char* CONTENT_BROWSER_PANEL = "Content Browser";
+        constexpr const char* GPU_MEMORY_PANEL = "GPU Memory";
         constexpr const char* LOG_PANEL = "Log";
         constexpr const char* PROPERTY_PANEL = "Property";
         constexpr const char* SCENE_HIERARCHY_PANEL = "Scene Hierarchy";
@@ -28,6 +30,8 @@ namespace Eppo
         m_PanelManager->AddPanel<ContentBrowserPanel>(CONTENT_BROWSER_PANEL, true);
         m_PanelManager->AddPanel<LogPanel>(LOG_PANEL, true);
         m_PanelManager->AddPanel<SceneSettingsPanel>(SCENE_SETTINGS_PANEL, true);
+        if constexpr (GpuMemoryTracker::IsEnabled)
+            m_PanelManager->AddPanel<GpuMemoryPanel>(GPU_MEMORY_PANEL, false);
 
         // Route scene opening through EditorLayer so scripting is rebuilt and the
         // editor/active scene bookkeeping stays authoritative.
@@ -54,7 +58,7 @@ namespace Eppo
             spec.ImageFormat = nvrhi::Format::SRGBA8_UNORM;
             spec.DebugName = fileName;
 
-            return CreateRef<Image>(spec, ImageSource(path));
+            return Image::Create(spec, ImageSource(path));
         };
 
         m_PlayIcon = LoadIcon("PlayButton.png");
@@ -203,9 +207,8 @@ namespace Eppo
             const ImGuiID dockspaceId = ImGui::GetID("MyDockSpace");
             // Reserve a bottom strip for the non-dockable status bar so docked panels
             // cannot overlap it; the bar is rendered into the freed space below.
-            const float statusBarHeight = 24.0f;
             const ImVec2 avail = ImGui::GetContentRegionAvail();
-            ImGui::DockSpace(dockspaceId, ImVec2(0.0f, std::max(0.0f, avail.y - statusBarHeight)), dockspaceFlags);
+            ImGui::DockSpace(dockspaceId, ImVec2(0.0f, std::max(0.0f, avail.y - StatusBar::GetHeight())), dockspaceFlags);
         }
 
         style.WindowMinSize.x = minWinSizeX;
@@ -217,7 +220,7 @@ namespace Eppo
             // then a subtle divider before the menus. AlignTextToFramePadding lines
             // the text up with the framed menu labels instead of top-aligning it.
             ImGui::AlignTextToFramePadding();
-            ImGui::TextColored(ImVec4(0.91f, 0.39f, 0.11f, 1.0f), "EppoEditor");
+            ImGui::TextColored(Theme::Accent, "EppoEditor");
             ImGui::SameLine(0.0f, 12.0f);
 
             const ImVec2 dividerPos = ImGui::GetCursorScreenPos();
@@ -282,6 +285,10 @@ namespace Eppo
             {
                 if (ImGui::MenuItem("Content Browser", nullptr, m_PanelManager->IsPanelOpen(CONTENT_BROWSER_PANEL)))
                     m_PanelManager->TogglePanel(CONTENT_BROWSER_PANEL);
+
+                if (GpuMemoryTracker::IsEnabled &&
+                    ImGui::MenuItem("GPU Memory", nullptr, m_PanelManager->IsPanelOpen(GPU_MEMORY_PANEL)))
+                    m_PanelManager->TogglePanel(GPU_MEMORY_PANEL);
 
                 if (ImGui::MenuItem("Log", nullptr, m_PanelManager->IsPanelOpen(LOG_PANEL)))
                     m_PanelManager->TogglePanel(LOG_PANEL);
@@ -881,9 +888,9 @@ namespace Eppo
 
     auto EditorLayer::UI_Toolbar() -> void
     {
-        constexpr float buttonSize = 30.0f;
-        constexpr float rounding = 8.0f;
-        constexpr float topMargin = 24.0f;
+        const float buttonSize = 30.0f * Theme::GetDpiScale();
+        const float rounding = 8.0f * Theme::GetDpiScale();
+        const float topMargin = 24.0f * Theme::GetDpiScale();
 
         enum class ToolbarAction
         {
@@ -952,12 +959,12 @@ namespace Eppo
             const bool clicked = button.Enabled && inside && ImGui::IsItemClicked();
 
             if (held)
-                drawList->AddRectFilled(p0, p1, ImGui::GetColorU32(ImVec4(0.91f, 0.39f, 0.11f, 0.90f)), rounding, corners);
+                drawList->AddRectFilled(p0, p1, ImGui::GetColorU32(ImGui::ColorConvertFloat4ToU32(Theme::Accent), 0.90f), rounding, corners);
             else if (hovered)
                 drawList->AddRectFilled(p0, p1, ImGui::GetColorU32(ImVec4(1.0f, 1.0f, 1.0f, 0.14f)), rounding, corners);
 
             const ImU32 tint = button.Enabled ? IM_COL32_WHITE : IM_COL32(255, 255, 255, 70);
-            if (button.Icon)
+            if (button.Icon && button.Icon->IsLoaded.load(std::memory_order_acquire))
             {
                 constexpr float pad = 6.0f;
                 drawList->AddImage(

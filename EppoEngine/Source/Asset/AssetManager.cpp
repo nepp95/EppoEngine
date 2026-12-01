@@ -11,6 +11,20 @@ using json = nlohmann::json;
 
 namespace Eppo
 {
+    namespace Utils
+    {
+        namespace
+        {
+            // Registries written on Windows before paths were stored generically use backslashes, which are an
+            // ordinary filename character elsewhere. A registry path is always relative, so treat both as separators.
+            auto NormalizeRegistryPath(std::string path) -> std::filesystem::path
+            {
+                std::ranges::replace(path, '\\', '/');
+                return std::filesystem::path(path).lexically_normal();
+            }
+        }
+    }
+
     AssetManager::AssetManager(std::map<AssetHandle, AssetMetadata>&& assetData, std::map<AssetHandle, PackedAssetData>&& packedAssets)
         : m_AssetData(std::move(assetData)), m_PackedAssets(std::move(packedAssets)), m_UsesPackedAssets(true)
     {}
@@ -236,7 +250,8 @@ namespace Eppo
             json asset;
             asset["Handle"] = handle;
             asset["Type"] = Utils::AssetTypeToString(metadata.Type);
-            asset["Filepath"] = metadata.Filepath.string();
+            // Forward slashes read back correctly on every platform; native separators do not.
+            asset["Filepath"] = metadata.Filepath.generic_string();
             data["Assets"].emplace_back(asset);
         }
 
@@ -281,7 +296,7 @@ namespace Eppo
             const AssetMetadata metadata{
                 .Handle = handle,
                 .Type = Utils::AssetTypeFromString(e["Type"].get<std::string>()),
-                .Filepath = e["Filepath"].get<std::string>(),
+                .Filepath = Utils::NormalizeRegistryPath(e["Filepath"].get<std::string>()),
             };
 
             m_AssetData[handle] = metadata;

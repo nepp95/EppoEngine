@@ -8,21 +8,21 @@ namespace Eppo::Testing
 {
     namespace
     {
-        // One ScenarioLayer pushed per app instance (keyed on the owner so a
-        // re-booted harness gets a fresh layer, not a dangling pointer).
+        // One ScenarioLayer pushed per app instance. Keyed on the boot generation, not the Application address: a
+        // re-booted app can land at the freed address, and the cached layer would then dangle.
         auto GetScenarioLayer() -> ScenarioLayer*
         {
             static ScenarioLayer* layer = nullptr;
-            static Application* owner = nullptr;
+            static uint64_t ownerGeneration = 0;
 
             Application* app = AppHarness::Get();
             if (!app)
                 return nullptr;
 
-            if (app != owner)
+            if (const uint64_t generation = AppHarness::GetBootGeneration(); generation != ownerGeneration)
             {
                 layer = app->PushLayer<ScenarioLayer>().get();
-                owner = app;
+                ownerGeneration = generation;
             }
 
             return layer;
