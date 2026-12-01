@@ -2,12 +2,17 @@
 #include "Platform/DX12/DeviceManagerDX12.h"
 
 #include "Platform/DX12/DX12Swapchain.h"
+#include "Renderer/GpuMemoryTracker.h"
 #include "Renderer/GpuProfiler.h"
 
 namespace Eppo
 {
     namespace
     {
+        // Use D3D12 Enhanced Barriers when the GPU supports them. Set to false to fall back to legacy resource
+        // barriers, e.g. to rule them out when chasing synchronization issues.
+        constexpr bool s_EnableEnhancedBarriers = true;
+
         auto SelectHardwareAdapter(IDXGIFactory6* factory, IDXGIAdapter1** outAdapter) -> void
         {
             *outAdapter = nullptr;
@@ -102,6 +107,7 @@ namespace Eppo
     {
         WaitIdle();
         GpuProfiler::Shutdown();
+        GpuMemoryTracker::Clear();
 
         m_Renderer = nullptr;
         m_Swapchain = nullptr;
@@ -135,9 +141,16 @@ namespace Eppo
             .pComputeCommandQueue = m_ComputeQueue.Get(),
             .pCopyCommandQueue = m_TransferQueue.Get(),
             .enableHeapDirectlyIndexed = true,
+            .enableEnhancedBarriers = s_EnableEnhancedBarriers,
         };
 
         m_Device = nvrhi::d3d12::createDevice(deviceDesc);
+        Log::Info(
+            "D3D12 enhanced barriers: {}",
+            m_Device->queryFeatureSupport(nvrhi::Feature::EnhancedBarriers) ? "enabled"
+            : s_EnableEnhancedBarriers                                      ? "not supported, using legacy barriers"
+                                                                            : "disabled, using legacy barriers"
+        );
 
         if (s_EnableValidationLayers)
             m_ValidationLayer = nvrhi::validation::createValidationLayer(m_Device);

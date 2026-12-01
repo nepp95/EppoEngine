@@ -4,6 +4,7 @@
 #include "ImGui/ImGuiLayer.h"
 #include "Renderer/DescriptorManager.h"
 #include "Renderer/DeviceManager.h"
+#include "Renderer/GpuMemoryTracker.h"
 
 #include <GLFW/glfw3.h>
 #include <imgui_impl_glfw.h>
@@ -126,6 +127,7 @@ namespace Eppo
 
         m_DeviceManager->GetRenderer()->GetDescriptorManager()->CollectGarbage();
         m_DeviceManager->GetDevice()->runGarbageCollection();
+        GpuMemoryTracker::Prune();
         EP_FRAME_MARK;
     }
 

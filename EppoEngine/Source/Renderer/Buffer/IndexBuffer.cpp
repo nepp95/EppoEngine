@@ -2,6 +2,7 @@
 #include "Renderer/Buffer/IndexBuffer.h"
 
 #include "Renderer/DeviceManager.h"
+#include "Renderer/GpuMemoryTracker.h"
 #include "Renderer/Mesh.h"
 
 namespace Eppo
@@ -61,7 +62,7 @@ namespace Eppo
         if (m_CpuWritable)
             bufferDesc.cpuAccess = nvrhi::CpuAccessMode::Write;
 
-        auto buffer = device->createBuffer(bufferDesc);
+        auto buffer = GpuMemoryTracker::Track(device->createBuffer(bufferDesc));
         if (isResize)
         {
             const nvrhi::CommandListHandle cmdList = device->createCommandList();

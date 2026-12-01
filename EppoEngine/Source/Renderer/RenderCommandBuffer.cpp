@@ -2,6 +2,7 @@
 #include "Renderer/RenderCommandBuffer.h"
 
 #include "Renderer/DeviceManager.h"
+#include "Renderer/GpuMemoryTracker.h"
 
 namespace Eppo
 {
@@ -160,7 +161,7 @@ namespace Eppo
 
         for (size_t i = previousCount; i < frameCount; i++)
         {
-            m_CommandLists.at(i) = device->createCommandList();
+            m_CommandLists.at(i) = GpuMemoryTracker::Track(device->createCommandList());
             m_TimerQueries.at(i) = device->createTimerQuery();
         }
     }
