@@ -691,7 +691,7 @@ namespace Eppo
                         .DebugName = std::format("Image {}", name),
                     };
 
-                    cmdLists[i] = device->createCommandList(nvrhi::CommandListParameters{ .enableImmediateExecution = false });
+                    cmdLists[i] = device->createCommandList();
                     const Buffer imageBuffer(const_cast<uint8_t*>(imageData), bufferView.byte_length);
                     m_Images[i] = Image::Create(spec, ImageSource(imageBuffer), cmdLists[i]);
                 }
@@ -710,7 +710,7 @@ namespace Eppo
                         .DebugName = std::format("Image {}", uri),
                     };
 
-                    cmdLists[i] = device->createCommandList(nvrhi::CommandListParameters{ .enableImmediateExecution = false });
+                    cmdLists[i] = device->createCommandList();
                     m_Images[i] = Image::Create(spec, ImageSource(path), cmdLists[i]);
                 }
             }

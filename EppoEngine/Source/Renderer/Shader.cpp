@@ -491,9 +491,7 @@ namespace Eppo
             attributeDesc.isInstanced = false;
         }
 
-        m_InputLayout = device->createInputLayout(
-            attributeDescs.data(), static_cast<uint32_t>(attributeDescs.size()), m_ShaderHandles.at(nvrhi::ShaderType::Vertex)
-        );
+        m_InputLayout = device->createInputLayout(attributeDescs.data(), static_cast<uint32_t>(attributeDescs.size()));
     }
 
     auto Shader::CreateBindingLayout() -> void

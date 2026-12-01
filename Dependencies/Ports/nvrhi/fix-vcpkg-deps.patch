@@ -1,27 +1,30 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 5d1797e..7cfb05b 100644
+index 1f981e2..1c04941 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -61,10 +61,18 @@ endif()
+@@ -84,6 +84,10 @@ endif()
  
  set(CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
  
-+if (NVRHI_WITH_VULKAN AND NOT TARGET Vulkan-Headers AND NOT TARGET Vulkan::Headers)
++if(NVRHI_WITH_VULKAN AND NOT TARGET Vulkan-Headers AND NOT TARGET Vulkan::Headers)
 +    find_package(VulkanHeaders CONFIG QUIET)
 +endif()
 +
- if (NVRHI_WITH_VULKAN AND NOT TARGET Vulkan-Headers AND NOT TARGET Vulkan::Headers)
-     add_subdirectory(thirdparty/Vulkan-Headers)
+ if(NVRHI_WITH_VULKAN)
+     set(nvrhi_vulkan_headers_target "")
+ 
+@@ -125,6 +129,10 @@ if(NVRHI_WITH_VULKAN)
+     endif()
  endif()
  
 +if(NVRHI_WITH_DX12 AND NOT TARGET DirectX-Headers AND NOT TARGET Microsoft::DirectX-Headers)
 +    find_package(directx-headers CONFIG QUIET)
 +endif()
 +
- if(NVRHI_WITH_DX12 AND NOT TARGET DirectX-Headers AND NOT TARGET Microsoft::DirectX-Headers)
-     add_subdirectory(thirdparty/DirectX-Headers)
- endif()
-@@ -209,7 +217,9 @@ if (NVRHI_BUILD_SHARED)
+ if(NVRHI_WITH_DX12)
+     set(nvrhi_directx_headers_target "")
+     set(nvrhi_directx_guids_target "")
+@@ -309,7 +317,9 @@ if (NVRHI_BUILD_SHARED)
      if(NVRHI_WITH_VULKAN)
          target_compile_definitions(nvrhi PRIVATE VULKAN_HPP_STORAGE_SHARED VULKAN_HPP_STORAGE_SHARED_EXPORT)
      endif()
@@ -32,7 +35,7 @@ index 5d1797e..7cfb05b 100644
  endif()
  
  if (NVRHI_WITH_VALIDATION)
-@@ -220,7 +230,7 @@ endif()
+@@ -320,7 +330,7 @@ endif()
  
  target_include_directories(nvrhi PUBLIC
      $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -41,7 +44,7 @@ index 5d1797e..7cfb05b 100644
  
  set_target_properties(nvrhi PROPERTIES FOLDER "NVRHI")
  
-@@ -388,4 +398,4 @@ if (NVRHI_INSTALL)
+@@ -471,4 +481,4 @@ if (NVRHI_INSTALL)
              EXPORT_LINK_INTERFACE_LIBRARIES
              DESTINATION "${nvrhi_CONFIG_PATH}")
      endif()

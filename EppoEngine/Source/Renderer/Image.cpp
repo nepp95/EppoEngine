@@ -373,12 +373,7 @@ namespace Eppo
                         image->m_MipLevels = image->m_Texture->getDesc().mipLevels;
                         image->m_Stride = image->GetStride(image->m_Texture->getDesc().format);
 
-                        const auto commandList = cmdList ? cmdList
-                                                         : device->createCommandList(
-                                                               nvrhi::CommandListParameters{
-                                                                   .enableImmediateExecution = false,
-                                                               }
-                                                           );
+                        const auto commandList = cmdList ? cmdList : device->createCommandList();
                         commandList->open();
                         commandList->beginTrackingTextureState(image->m_Texture, nvrhi::AllSubresources, nvrhi::ResourceStates::Common);
                         for (uint32_t mip = 0; mip < taskResult.Mips.size(); mip++)
