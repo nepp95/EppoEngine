@@ -68,7 +68,7 @@ namespace Eppo
                 .Width = m_Context.Width,
                 .Height = m_Context.Height,
                 .Attachments = { nvrhi::Format::SRGBA8_UNORM, nvrhi::Format::RGBA16_FLOAT, nvrhi::Format::RGBA8_UNORM,
-                                nvrhi::Format::RGBA16_FLOAT, nvrhi::Format::D32 },
+                                nvrhi::Format::RGBA16_FLOAT, nvrhi::Format::RGBA8_UNORM, nvrhi::Format::D32 },
                 .DebugName = "Framebuffer G-Buffer",
             });
 
@@ -106,6 +106,7 @@ namespace Eppo
         m_ShadowRenderer = CreateScopedPtr<ShadowRenderer>(m_Context.Width, m_Context.Height);
         m_AmbientOcclusionRenderer = CreateScopedPtr<AmbientOcclusionRenderer>(m_Context.Width, m_Context.Height);
         m_EnvironmentRenderer = CreateScopedPtr<EnvironmentRenderer>(m_LightingPass->GetFramebuffer());
+        m_ForwardRenderer = CreateScopedPtr<ForwardRenderer>(m_Context.Width, m_Context.Height);
         m_PostProcessRenderer = CreateScopedPtr<PostProcessRenderer>(m_Context.Width, m_Context.Height);
 
         // Debug wireframes, drawn over the final image and depth-tested against the scene
@@ -167,6 +168,7 @@ namespace Eppo
             { .Label = "GTAO",                                             .ComputePasses = m_AmbientOcclusionRenderer->GetPasses()      },
             { .Label = m_LightingPass->GetName(),                          .Passes = { m_LightingPass }                                  },
             { .Label = m_EnvironmentRenderer->GetSkyPass()->GetName(),     .Passes = { m_EnvironmentRenderer->GetSkyPass() }             },
+            { .Label = "Forward",                                          .Passes = m_ForwardRenderer->GetPasses()                      },
             { .Label = "Exposure",                                         .ComputePasses = m_PostProcessRenderer->GetExposurePasses()   },
             { .Label = "Bloom Downsample",                                 .Passes = { m_PostProcessRenderer->GetBloomPasses().at(0) }   },
             { .Label = "Bloom Upsample",                                   .Passes = { m_PostProcessRenderer->GetBloomPasses().at(1) }   },
@@ -185,7 +187,11 @@ namespace Eppo
             PassStatistics statistics{};
 
             for (const auto& pass : row.Passes)
-                statistics += pass->GetStatistics();
+            {
+                // Some passes are created lazily (the forward pass on the first frame with transparency).
+                if (pass)
+                    statistics += pass->GetStatistics();
+            }
 
             for (const auto& pass : row.ComputePasses)
                 statistics += pass->GetStatistics();
@@ -368,6 +374,7 @@ namespace Eppo
         m_LightingPass->Resize(width, height);
         m_AmbientOcclusionRenderer->Resize(width, height);
         m_ShadowRenderer->Resize(width, height);
+        m_ForwardRenderer->Resize(width, height);
         m_PostProcessRenderer->Resize(width, height);
     }
 
@@ -395,7 +402,7 @@ namespace Eppo
         // Linearizes device depth for the screen-space passes: view depth = B / (depth + A) for a zero-to-one projection.
         m_Context.DepthToViewZ = glm::vec2(m_FrameData.Projection[2][2], m_FrameData.Projection[3][2]);
 
-        m_DrawList.Prepare();
+        m_DrawList.Prepare(glm::vec3(m_FrameData.CameraPosition));
         m_ShadowRenderer->Prepare(m_FrameData, m_LightData, m_DrawList, m_Scene ? m_Scene->GetShadowSettings() : ShadowSettings{});
 
         if (m_Scene)
@@ -434,6 +441,12 @@ namespace Eppo
         for (const auto& pass : m_PostProcessRenderer->GetBloomPasses())
             pass->GetStatistics() = {};
 
+        for (const auto& pass : m_ForwardRenderer->GetPasses())
+        {
+            if (pass)
+                pass->GetStatistics() = {};
+        }
+
         for (const auto& pass : m_PostProcessRenderer->GetExposurePasses())
             pass->GetStatistics() = {};
 
@@ -449,6 +462,11 @@ namespace Eppo
 
         LightingPass();
         m_EnvironmentRenderer->RenderSky(m_Context, gbuffer->GetDepthImage());
+
+        m_ForwardRenderer->Render(
+            m_Context, m_DrawList, m_LightingPass->GetFramebuffer()->GetFinalImage(), gbuffer->GetDepthImage(),
+            m_ShadowRenderer->GetShadowBuffer(), m_EnvironmentRenderer->GetEnvironmentBuffer()
+        );
 
         const auto& sceneColor = m_LightingPass->GetFramebuffer()->GetFinalImage();
         m_PostProcessRenderer->RenderExposure(m_Context, sceneColor, gbuffer->GetImage(3));
@@ -475,6 +493,7 @@ namespace Eppo
         const auto& gbuffer = m_GeometryPass->GetFramebuffer();
         m_AmbientOcclusionRenderer->RegisterBindlessViews(gbuffer->GetDepthImage(), gbuffer->GetImage(1));
         m_ShadowRenderer->RegisterBindlessViews(gbuffer->GetDepthImage());
+        m_ForwardRenderer->RegisterBindlessViews(m_LightingPass->GetFramebuffer()->GetFinalImage());
         m_PostProcessRenderer->RegisterBindlessViews(m_LightingPass->GetFramebuffer()->GetFinalImage(), gbuffer->GetImage(3));
         m_WireframeInstanceSB->SetData(commandList, m_WireframeTransforms.data(), m_WireframeTransforms.size() * sizeof(glm::mat4));
     }
@@ -501,8 +520,8 @@ namespace Eppo
             m_Context.CommandBuffer, m_GeometryPass->GetStatistics(),
             [this](const Material& material) -> nvrhi::IGraphicsPipeline*
             {
-                // Blended surfaces are not part of the G-buffer.
-                if (material.AlphaMode == MaterialAlphaMode::Blend)
+                // Transparent surfaces are drawn by the forward pass instead.
+                if (material.IsTransparent())
                     return nullptr;
 
                 return material.DoubleSided ? m_GeometryDoubleSidedPipeline->GetPipeline() : m_GeometryPass->GetPipeline()->GetPipeline();
@@ -523,7 +542,7 @@ namespace Eppo
 
         const auto& gbuffer = m_GeometryPass->GetFramebuffer();
 
-        for (uint32_t i = 0; i < 4; i++)
+        for (uint32_t i = 0; i < 5; i++)
             RenderUtils::TransitionToShaderResource(m_Context.CommandBuffer, gbuffer->GetImage(i));
 
         RenderUtils::TransitionToShaderResource(m_Context.CommandBuffer, gbuffer->GetDepthImage());
@@ -540,6 +559,7 @@ namespace Eppo
         m_LightingPass->SetInput(0, 5, m_AmbientOcclusionRenderer->GetOcclusion());
         m_LightingPass->SetInput(0, 6, m_Context.ExposureSB);
         m_LightingPass->SetInput(0, 7, m_ShadowRenderer->GetContactShadows());
+        m_LightingPass->SetInput(0, 8, gbuffer->GetImage(4));
         m_LightingPass->Bake();
 
         const ScopedGpuPass scope(m_Context.CommandBuffer, m_LightingPass->GetName());

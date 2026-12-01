@@ -350,7 +350,8 @@ namespace
 
         const std::string source = R"({
             "asset": { "version": "2.0" },
-            "extensionsUsed": ["KHR_materials_ior", "KHR_materials_specular", "KHR_materials_clearcoat", "KHR_materials_emissive_strength"],
+            "extensionsUsed": ["KHR_materials_ior", "KHR_materials_specular", "KHR_materials_clearcoat", "KHR_materials_emissive_strength",
+                               "KHR_materials_transmission", "KHR_materials_sheen"],
             "scene": 0,
             "scenes": [{ "nodes": [0] }],
             "nodes": [{ "mesh": 0 }],
@@ -369,7 +370,9 @@ namespace
                         "KHR_materials_ior": { "ior": 1.75 },
                         "KHR_materials_specular": { "specularFactor": 0.4, "specularColorFactor": [1.0, 0.5, 0.25] },
                         "KHR_materials_clearcoat": { "clearcoatFactor": 0.8, "clearcoatRoughnessFactor": 0.15 },
-                        "KHR_materials_emissive_strength": { "emissiveStrength": 6 }
+                        "KHR_materials_emissive_strength": { "emissiveStrength": 6 },
+                        "KHR_materials_transmission": { "transmissionFactor": 0.9 },
+                        "KHR_materials_sheen": { "sheenColorFactor": [0.8, 0.2, 0.1], "sheenRoughnessFactor": 0.45 }
                     }
                 },
                 { "name": "Plain" }
@@ -595,6 +598,10 @@ TEST(Renderer, Mesh_GltfMaterial_ImportsKhrMaterialExtensions)
     EXPECT_NEAR(0.15f, coated->ClearcoatRoughnessFactor, 1e-5f);
     EXPECT_NEAR(6.0f, coated->EmissiveStrength, 1e-5f); // integer JSON values are accepted too
     EXPECT_NEAR(0.5f, coated->EmissiveFactor.g, 1e-5f);
+    EXPECT_NEAR(0.9f, coated->TransmissionFactor, 1e-5f);
+    EXPECT_NEAR(0.2f, coated->SheenColorFactor.g, 1e-5f);
+    EXPECT_NEAR(0.45f, coated->SheenRoughnessFactor, 1e-5f);
+    EXPECT_TRUE(coated->IsTransparent()); // transmission routes the material through the forward pass
 
     // Without extensions the glTF defaults apply: IOR 1.5 (F0 = 0.04), full specular, no clearcoat.
     const Ref<Material>& plain = mesh.GetMaterial(1);
@@ -604,4 +611,7 @@ TEST(Renderer, Mesh_GltfMaterial_ImportsKhrMaterialExtensions)
     EXPECT_NEAR(0.0f, plain->ClearcoatFactor, 1e-5f);
     EXPECT_NEAR(1.0f, plain->EmissiveStrength, 1e-5f);
     EXPECT_NEAR(1.0f, plain->OcclusionStrength, 1e-5f);
+    EXPECT_NEAR(0.0f, plain->TransmissionFactor, 1e-5f);
+    EXPECT_NEAR(0.0f, plain->SheenColorFactor.r, 1e-5f);
+    EXPECT_FALSE(plain->IsTransparent());
 }

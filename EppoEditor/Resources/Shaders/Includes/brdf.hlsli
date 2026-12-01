@@ -7,6 +7,7 @@
 //   specular: GGX distribution, height-correlated Smith visibility, Schlick Fresnel, multiple-scattering compensation
 //   diffuse:  Lambert
 //   clearcoat: isotropic GGX lobe with Kelemen visibility and a fixed IOR of 1.5
+//   sheen:     Charlie distribution with Neubelt visibility (KHR_materials_sheen), for cloth-like retroreflection
 // Roughness is "perceptual" (as authored) everywhere outside this file; Alpha = perceptual^2 is used inside it.
 
 // Walter et al. 2007, "Microfacet Models for Refraction through Rough Surfaces". Written in the form that stays
@@ -44,6 +45,20 @@ float3 F_Schlick(const float3 f0, const float f90, const float VoH)
 float F_Schlick(const float f0, const float f90, const float VoH)
 {
     return f0 + (f90 - f0) * Pow5(1.0 - VoH);
+}
+
+// Estevez & Kulla 2017, "Production Friendly Microfacet Sheen BRDF".
+float D_Charlie(const float alpha, const float NoH)
+{
+    const float invAlpha = 1.0 / alpha;
+    const float sin2h = max(1.0 - NoH * NoH, 0.0078125); // keeps the power finite in half precision
+    return (2.0 + invAlpha) * pow(sin2h, invAlpha * 0.5) / TWO_PI;
+}
+
+// Neubelt & Pettineo 2013, "Crafting a Next-Gen Material Pipeline for The Order: 1886".
+float V_Neubelt(const float NoV, const float NoL)
+{
+    return saturate(1.0 / (4.0 * (NoL + NoV - NoL * NoV)));
 }
 
 float Fd_Lambert()
@@ -94,6 +109,12 @@ struct Surface
     float ClearcoatPerceptualRoughness;
     float ClearcoatAlpha;
 
+    float3 SheenColor; // zero disables the sheen lobe
+    float SheenPerceptualRoughness;
+    float SheenAlpha;
+    float SheenAlbedo; // directional albedo of the sheen lobe at this NoV and sheen roughness
+    float SheenScaling; // energy left for the layers below the sheen
+
     float2 DFG; // pre-integrated specular terms, see iblDfgLut.hlsl
     float3 EnergyCompensation;
 };
@@ -112,6 +133,18 @@ void FinalizeSurface(inout Surface surface, const Texture2D dfgLut, const Sample
     // directional albedo of the single-scattering lobe for F0 = 1, so 1 / DFG.y scales the lost energy back in.
     surface.DFG = dfgLut.SampleLevel(dfgSampler, float2(surface.NoV, surface.PerceptualRoughness), 0.0).rg;
     surface.EnergyCompensation = 1.0 + surface.F0 * (1.0 / max(surface.DFG.y, 1e-4) - 1.0);
+
+    // Sheen sits on top of the base: whatever it reflects is not available to the layers below (Conty & Kulla 2017).
+    surface.SheenPerceptualRoughness = clamp(surface.SheenPerceptualRoughness, MIN_PERCEPTUAL_ROUGHNESS, 1.0);
+    surface.SheenAlpha = surface.SheenPerceptualRoughness * surface.SheenPerceptualRoughness;
+    surface.SheenAlbedo = 0.0;
+    surface.SheenScaling = 1.0;
+
+    if (any(surface.SheenColor > 0.0))
+    {
+        surface.SheenAlbedo = dfgLut.SampleLevel(dfgSampler, float2(surface.NoV, surface.SheenPerceptualRoughness), 0.0).b;
+        surface.SheenScaling = 1.0 - max(surface.SheenColor.r, max(surface.SheenColor.g, surface.SheenColor.b)) * surface.SheenAlbedo;
+    }
 }
 
 // Directional albedo of the specular lobe for this surface; used for image based lighting.
@@ -139,6 +172,12 @@ float3 EvaluateBRDF(const Surface surface, const float3 L, const float3 illumina
     const float3 specular = (D * V) * F * surface.EnergyCompensation;
     const float3 diffuse = surface.DiffuseColor * Fd_Lambert();
     float3 color = diffuse + specular;
+
+    if (any(surface.SheenColor > 0.0))
+    {
+        const float3 sheen = D_Charlie(surface.SheenAlpha, NoH) * V_Neubelt(surface.NoV, NoL) * surface.SheenColor;
+        color = color * surface.SheenScaling + sheen;
+    }
 
     if (surface.Clearcoat > 0.0)
     {

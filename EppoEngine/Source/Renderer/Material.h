@@ -24,6 +24,9 @@ namespace Eppo
         ClearcoatRoughness, // KHR_materials_clearcoat: g = clearcoat roughness
         Specular, // KHR_materials_specular: a = specular
         SpecularColor, // KHR_materials_specular: sRGB rgb = specular color
+        Transmission, // KHR_materials_transmission: r = transmission
+        SheenColor, // KHR_materials_sheen: sRGB rgb = sheen color
+        SheenRoughness, // KHR_materials_sheen: a = sheen roughness
 
         Count
     };
@@ -64,9 +67,19 @@ namespace Eppo
         float ClearcoatFactor = 0.0f;
         float ClearcoatRoughnessFactor = 0.0f;
 
+        // KHR_materials_transmission (thin-walled: KHR_materials_volume is not supported)
+        float TransmissionFactor = 0.0f;
+
+        // KHR_materials_sheen
+        glm::vec3 SheenColorFactor = glm::vec3(0.0f);
+        float SheenRoughnessFactor = 0.0f;
+
         MaterialAlphaMode AlphaMode = MaterialAlphaMode::Opaque;
         float AlphaCutoff = 0.5f;
         bool DoubleSided = false;
+
+        // Transparent surfaces are drawn by the forward pass instead of the G-buffer and cast no shadows.
+        [[nodiscard]] auto IsTransparent() const -> bool { return AlphaMode == MaterialAlphaMode::Blend || TransmissionFactor > 0.0f; }
 
         [[nodiscard]] auto GetTexture(const MaterialTextureSlot slot) const -> const MaterialTexture&
         {

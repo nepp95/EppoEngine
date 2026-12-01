@@ -1,6 +1,7 @@
 #include "Includes/brdf.hlsli"
 #include "Includes/common.hlsli"
 #include "Includes/gbuffer.hlsli"
+#include "Includes/material.hlsli"
 #include "Includes/platform.hlsli"
 #include "Includes/scene.hlsli"
 
@@ -43,108 +44,25 @@ Varyings VSMain(const MeshVertex input)
     return output;
 }
 
-// Tokuyoshi & Kaplanyan 2019, "Improved Geometric Specular Antialiasing". Widens the specular lobe where the normal
-// varies quickly across a pixel, so dense normal maps and curved edges do not sparkle as they shrink on screen.
-float SpecularAntiAliasing(const float3 N, const float perceptualRoughness)
-{
-    const float3 du = ddx(N);
-    const float3 dv = ddy(N);
-    const float variance = 0.25 * (dot(du, du) + dot(dv, dv));
-    const float kernelRoughness = min(2.0 * variance, 0.18);
-    const float alpha = perceptualRoughness * perceptualRoughness;
-    const float squareRoughness = saturate(alpha * alpha + kernelRoughness);
-    return sqrt(sqrt(squareRoughness));
-}
-
 GBufferTargets PSMain(const Varyings input, const bool isFrontFace : SV_IsFrontFace)
 {
-    const DrawData draw = uDrawData[uPC.DrawIndex];
-    const MaterialData material = uMaterialData[draw.MaterialIndex];
-    const float2 uv = input.TexCoord;
-
-    // Base color and alpha test
-    float4 baseColor = material.BaseColor;
-
-    if (HasMaterialTexture(material, MATERIAL_TEXTURE_BASE_COLOR))
-        baseColor *= SampleMaterialTexture(material, MATERIAL_TEXTURE_BASE_COLOR, uv);
+    const MaterialData material = uMaterialData[uDrawData[uPC.DrawIndex].MaterialIndex];
+    const MaterialInputs inputs = EvaluateMaterial(material, input.TexCoord, input.Normal, input.Tangent, isFrontFace);
 
     if ((material.Flags & MATERIAL_ALPHA_MODE_MASK) == MATERIAL_ALPHA_MODE_CUTOFF)
-        clip(baseColor.a - material.AlphaCutoff);
-
-    // Metallic-roughness (glTF packs roughness in G and metallic in B)
-    float metallic = material.Metallic;
-    float roughness = material.Roughness;
-
-    if (HasMaterialTexture(material, MATERIAL_TEXTURE_METALLIC_ROUGHNESS))
-    {
-        const float4 metallicRoughness = SampleMaterialTexture(material, MATERIAL_TEXTURE_METALLIC_ROUGHNESS, uv);
-        roughness *= metallicRoughness.g;
-        metallic *= metallicRoughness.b;
-    }
-
-    // Normal
-    const bool flip = (material.Flags & MATERIAL_FLAG_DOUBLE_SIDED) != 0u && !isFrontFace;
-    float3 geometricNormal = normalize(input.Normal);
-
-    if (flip)
-        geometricNormal = -geometricNormal;
-
-    float3 N = geometricNormal;
-
-    if (HasMaterialTexture(material, MATERIAL_TEXTURE_NORMAL))
-    {
-        float3 tangentNormal = SampleMaterialTexture(material, MATERIAL_TEXTURE_NORMAL, uv).rgb * 2.0 - 1.0;
-        tangentNormal.xy *= material.NormalScale;
-
-        float3 T = input.Tangent.xyz;
-        T = normalize(T - geometricNormal * dot(geometricNormal, T));
-        const float3 B = cross(geometricNormal, T) * input.Tangent.w * (flip ? -1.0 : 1.0);
-        N = normalize(mul(normalize(tangentNormal), float3x3(T, B, geometricNormal)));
-    }
-
-    // Occlusion
-    float occlusion = 1.0;
-
-    if (HasMaterialTexture(material, MATERIAL_TEXTURE_OCCLUSION))
-        occlusion = lerp(1.0, SampleMaterialTexture(material, MATERIAL_TEXTURE_OCCLUSION, uv).r, material.OcclusionStrength);
-
-    // Emission (pre-exposed: authored emissive values are display-relative, see lighting.hlsl)
-    float3 emissive = material.Emissive;
-
-    if (HasMaterialTexture(material, MATERIAL_TEXTURE_EMISSIVE))
-        emissive *= SampleMaterialTexture(material, MATERIAL_TEXTURE_EMISSIVE, uv).rgb;
-
-    // Dielectric reflectance from KHR_materials_ior and KHR_materials_specular
-    float specular = material.Specular;
-    float3 specularColor = material.SpecularColor;
-
-    if (HasMaterialTexture(material, MATERIAL_TEXTURE_SPECULAR))
-        specular *= SampleMaterialTexture(material, MATERIAL_TEXTURE_SPECULAR, uv).a;
-
-    if (HasMaterialTexture(material, MATERIAL_TEXTURE_SPECULAR_COLOR))
-        specularColor *= SampleMaterialTexture(material, MATERIAL_TEXTURE_SPECULAR_COLOR, uv).rgb;
-
-    const float3 dielectricF0 = min(IorToF0(material.Ior) * specularColor, 1.0) * specular;
-
-    // Clearcoat
-    float clearcoat = material.Clearcoat;
-    float clearcoatRoughness = material.ClearcoatRoughness;
-
-    if (HasMaterialTexture(material, MATERIAL_TEXTURE_CLEARCOAT))
-        clearcoat *= SampleMaterialTexture(material, MATERIAL_TEXTURE_CLEARCOAT, uv).r;
-
-    if (HasMaterialTexture(material, MATERIAL_TEXTURE_CLEARCOAT_ROUGHNESS))
-        clearcoatRoughness *= SampleMaterialTexture(material, MATERIAL_TEXTURE_CLEARCOAT_ROUGHNESS, uv).g;
+        clip(inputs.BaseColor.a - material.AlphaCutoff);
 
     GBufferData data;
-    data.BaseColor = baseColor.rgb;
-    data.AmbientOcclusion = saturate(occlusion);
-    data.Normal = N;
-    data.PerceptualRoughness = SpecularAntiAliasing(N, saturate(roughness));
-    data.Metallic = saturate(metallic);
-    data.DielectricF0 = dielectricF0;
-    data.Clearcoat = saturate(clearcoat);
-    data.ClearcoatPerceptualRoughness = SpecularAntiAliasing(geometricNormal, saturate(clearcoatRoughness));
-    data.Emissive = emissive;
+    data.BaseColor = inputs.BaseColor.rgb;
+    data.AmbientOcclusion = inputs.Occlusion;
+    data.Normal = inputs.Normal;
+    data.PerceptualRoughness = inputs.PerceptualRoughness;
+    data.Metallic = inputs.Metallic;
+    data.DielectricF0 = inputs.DielectricF0;
+    data.Clearcoat = inputs.Clearcoat;
+    data.ClearcoatPerceptualRoughness = inputs.ClearcoatPerceptualRoughness;
+    data.Emissive = inputs.Emissive;
+    data.SheenColor = inputs.SheenColor;
+    data.SheenPerceptualRoughness = inputs.SheenPerceptualRoughness;
     return EncodeGBuffer(data);
 }

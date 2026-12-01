@@ -5,6 +5,7 @@
 // Pre-integrated specular terms for the split-sum approximation, indexed by (NoV, perceptual roughness):
 //   r = integral of Fc * V * NoL over the GGX lobe, with Fc = (1 - VoH)^5
 //   g = integral of      V * NoL over the GGX lobe (directional albedo for F0 = 1)
+//   b = directional albedo of the Charlie sheen lobe (uniformly sampled), with roughness read as sheen roughness
 // Specular reflectance is then lerp(r, g, F0), and 1 / g scales in the energy single scattering loses
 // (see SpecularDFG and FinalizeSurface in brdf.hlsli).
 
@@ -44,5 +45,25 @@ float4 PSMain(const FullscreenVaryings input) : SV_Target
         }
     }
 
-    return float4(dfg / float(sampleCount), 0.0, 1.0);
+    // Sheen: uniform hemisphere sampling of H suits the Charlie distribution, which is far from GGX-shaped.
+    float sheen = 0.0;
+
+    for (uint k = 0u; k < sampleCount; k++)
+    {
+        const float2 xi = Hammersley(k, sampleCount);
+        const float phi = TWO_PI * xi.x;
+        const float cosTheta = 1.0 - xi.y;
+        const float sinTheta = sqrt(1.0 - cosTheta * cosTheta);
+        const float3 H = float3(sinTheta * cos(phi), sinTheta * sin(phi), cosTheta);
+        const float3 L = 2.0 * dot(V, H) * H - V;
+
+        const float NoL = saturate(L.z);
+        if (NoL > 0.0)
+            sheen += V_Neubelt(NoV, NoL) * D_Charlie(alpha, saturate(H.z)) * NoL * saturate(dot(V, H));
+    }
+
+    // pdf of H is 1 / 2pi; the 4 VoH converts the half-vector measure to light directions.
+    sheen *= 4.0 * TWO_PI / float(sampleCount);
+
+    return float4(dfg / float(sampleCount), saturate(sheen), 1.0);
 }

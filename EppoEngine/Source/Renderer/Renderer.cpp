@@ -25,6 +25,7 @@ namespace Eppo
             "gtaoMain",
             "gtaoDenoise",
             "contactShadows",
+            "forward",
             "wireframe",
             // Image based lighting
             "iblDfgLut",
@@ -37,6 +38,7 @@ namespace Eppo
             "exposureAdapt",
             "bloomDownSample",
             "bloomUpSample",
+            "downsample",
             "tonemap",
             // Presentation and UI
             "composite",

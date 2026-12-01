@@ -115,7 +115,7 @@ return float4(1.0, 1.0, 1.0, 1.0);
     auto SetGeometryInputs(RenderPass& pass, const Ref<UniformBuffer>& camera, const Ref<StorageBuffer>& instances) -> void
     {
         const auto drawData = CreateRef<StorageBuffer>(80, 80, "TestSB Draw Data");
-        const auto materialData = CreateRef<StorageBuffer>(160, 160, "TestSB Material Data");
+        const auto materialData = CreateRef<StorageBuffer>(208, 208, "TestSB Material Data");
         pass.SetInput(0, 0, instances);
         pass.SetInput(0, 1, drawData);
         pass.SetInput(0, 1, camera);
