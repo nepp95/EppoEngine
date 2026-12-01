@@ -115,7 +115,13 @@ namespace Eppo
         const auto& dm = DeviceManager::Get();
         const auto device = dm->GetDevice();
 
+        EP_ASSERT(spec.Depth == 1 || (!spec.IsCubemap && spec.ArraySize == 1), "Volume textures cannot be arrays or cube maps.");
+
         auto dimension = nvrhi::TextureDimension::Texture2D;
+
+        if (spec.Depth > 1)
+            dimension = nvrhi::TextureDimension::Texture3D;
+
         if (spec.IsCubemap)
             dimension = spec.ArraySize > 6 ? nvrhi::TextureDimension::TextureCubeArray : nvrhi::TextureDimension::TextureCube;
         if (!spec.IsCubemap && spec.ArraySize > 1)
@@ -124,12 +130,14 @@ namespace Eppo
         const nvrhi::TextureDesc textureDesc{
             .width = m_Width,
             .height = m_Height,
+            .depth = spec.Depth,
             .arraySize = spec.IsCubemap ? glm::max(spec.ArraySize, 6u) : spec.ArraySize,
             .mipLevels = spec.MipLevels,
             .format = spec.ImageFormat,
             .dimension = dimension,
             .debugName = spec.DebugName,
             .isRenderTarget = spec.IsRenderTarget,
+            .isUAV = spec.IsStorage,
             .initialState = spec.InitialState,
             .keepInitialState = spec.AutomaticStateTracking,
         };
@@ -264,6 +272,33 @@ namespace Eppo
             return m_BindlessHandles.at(resolved)->Index;
 
         return RegisterBindlessIndex(subresources);
+    }
+
+    auto Image::GetBindlessStorageIndex(const uint32_t mipLevel) -> uint32_t
+    {
+        EP_ASSERT(m_Specification.IsStorage, "Image was not created with storage (UAV) access.");
+        EP_ASSERT(mipLevel < m_MipLevels);
+
+        if (const auto it = m_BindlessStorageHandles.find(mipLevel); it != m_BindlessStorageHandles.end())
+            return it->second->Index;
+
+        const auto& descriptorManager = DeviceManager::Get()->GetRenderer()->GetDescriptorManager();
+        const auto handle = CreateRef<BindlessHandle>(descriptorManager->RegisterStorage(shared_from_this(), mipLevel));
+        m_BindlessStorageHandles.emplace(mipLevel, handle);
+        return handle->Index;
+    }
+
+    auto Image::GetStorageDimension() const -> nvrhi::TextureDimension
+    {
+        switch (m_Texture->getDesc().dimension)
+        {
+            case nvrhi::TextureDimension::TextureCube:
+            case nvrhi::TextureDimension::TextureCubeArray:
+            case nvrhi::TextureDimension::Texture2DArray:
+                return nvrhi::TextureDimension::Texture2DArray;
+            default:
+                return m_Texture->getDesc().dimension;
+        }
     }
 
     auto Image::GenerateFallbackImage() -> Ref<Image>

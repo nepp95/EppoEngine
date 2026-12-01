@@ -444,9 +444,16 @@ def validate_environment(system: str, action: str, compiler: str) -> tuple[Path 
 
     dotnet = Path(os.environ["DOTNET_ROOT"]) / ("dotnet.exe" if system == "windows" else "dotnet")
     # Run from the repository root so global.json selects the .NET 10 SDK when newer SDKs are installed alongside it.
-    version = executable_version(dotnet, ["--version"], cwd=Path(__file__).resolve().parent.parent)
-    if not version or not version.startswith("10."):
-        raise SetupError(f"DOTNET_ROOT must reference a .NET 10 SDK; found '{version or 'nothing'}'.")
+    try:
+        result = run([str(dotnet), "--version"], cwd=Path(__file__).resolve().parent.parent, capture=True)
+    except OSError as error:
+        raise SetupError(f"DOTNET_ROOT must reference a .NET 10 SDK; could not run '{dotnet}': {error}") from None
+    output = result.stdout.strip()
+    if result.returncode != 0:
+        # With global.json in place, an installation without a matching 10.0 SDK fails here; dotnet says why.
+        raise SetupError(f"DOTNET_ROOT must reference a .NET 10 SDK; 'dotnet --version' failed:\n{output}")
+    if not output.startswith("10."):
+        raise SetupError(f"DOTNET_ROOT must reference a .NET 10 SDK; found '{output}'.")
 
     vulkan = Path(os.environ["VULKAN_SDK"])
     include = vulkan / ("Include" if system == "windows" else "include")

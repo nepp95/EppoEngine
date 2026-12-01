@@ -1,3 +1,4 @@
+#include "Includes/common.hlsli"
 #include "Includes/fullscreen.hlsli"
 #include "Includes/platform.hlsli"
 
@@ -8,17 +9,7 @@ struct PushConstants
 PUSH_CONSTANTS
 ConstantBuffer<PushConstants> uPC : register(b0, space0);
 
-struct Camera
-{
-    float4x4 View;
-    float4x4 Projection;
-    float4x4 ViewProjection;
-    float4x4 InverseViewProjection;
-    float4 Position;
-    float NearClip;
-    float FarClip;
-};
-ConstantBuffer<Camera> uCamera : register(b1, space0);
+ConstantBuffer<FrameData> uCamera : register(b1, space0);
 
 Texture2D uAO : register(t0, space0);
 Texture2D uDepth : register(t1, space0);

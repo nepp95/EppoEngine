@@ -785,6 +785,8 @@ namespace Eppo
         CopyComponent<RelationshipComponent>(srcRegistry, dstRegistry, entityMap);
 
         newScene->m_EnvironmentSettings = scene->m_EnvironmentSettings;
+        newScene->m_ExposureSettings = scene->m_ExposureSettings;
+        newScene->m_TonemapSettings = scene->m_TonemapSettings;
         newScene->m_BloomSettings = scene->m_BloomSettings;
         newScene->m_SsaoSettings = scene->m_SsaoSettings;
 
@@ -794,10 +796,6 @@ namespace Eppo
     auto Scene::RenderScene(const Ref<SceneRenderer>& sceneRenderer) -> void
     {
         EP_PROFILE_FN("Scene::RenderScene");
-
-        sceneRenderer->SubmitEnvironmentSettings(m_EnvironmentSettings);
-        sceneRenderer->SubmitBloomSettings(m_BloomSettings);
-        sceneRenderer->SubmitSsaoSettings(m_SsaoSettings);
 
         for (const auto view = m_Registry.view<DirectionalLightComponent, TransformComponent>(); const auto& entity : view)
         {

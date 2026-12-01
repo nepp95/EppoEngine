@@ -24,7 +24,8 @@ namespace
         const FramebufferSpecification framebufferSpec{
             .Width = 256,
             .Height = 256,
-            .Attachments = { nvrhi::Format::RGBA8_UNORM, nvrhi::Format::RGBA16_FLOAT, nvrhi::Format::RGBA16_FLOAT, nvrhi::Format::D32 },
+            .Attachments = { nvrhi::Format::SRGBA8_UNORM, nvrhi::Format::RGBA16_FLOAT, nvrhi::Format::RGBA8_UNORM,
+                            nvrhi::Format::RGBA16_FLOAT, nvrhi::Format::D32 },
             .DebugName = "Framebuffer RenderPassTest",
         };
 
@@ -114,10 +115,10 @@ return float4(1.0, 1.0, 1.0, 1.0);
     auto SetGeometryInputs(RenderPass& pass, const Ref<UniformBuffer>& camera, const Ref<StorageBuffer>& instances) -> void
     {
         const auto drawData = CreateRef<StorageBuffer>(80, 80, "TestSB Draw Data");
-        const auto materialData = CreateRef<StorageBuffer>(96, 96, "TestSB Material Data");
+        const auto materialData = CreateRef<StorageBuffer>(160, 160, "TestSB Material Data");
         pass.SetInput(0, 0, instances);
         pass.SetInput(0, 1, drawData);
-        pass.SetInput(0, 2, camera);
+        pass.SetInput(0, 1, camera);
         pass.SetInput(0, 2, materialData);
     }
 
@@ -288,7 +289,7 @@ TEST(Renderer, RenderPass_SetInputBuildsBufferItemsMatchingResourceType)
     pass.Bake();
 
     const auto& desc = *pass.GetBindingSets().at(0)->getDesc();
-    EXPECT_TRUE(FindBinding(desc, 2, nvrhi::ResourceType::ConstantBuffer) != nullptr);
+    EXPECT_TRUE(FindBinding(desc, 1, nvrhi::ResourceType::ConstantBuffer) != nullptr);
     EXPECT_TRUE(FindBinding(desc, 0, nvrhi::ResourceType::StructuredBuffer_SRV) != nullptr);
 }
 

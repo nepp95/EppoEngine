@@ -39,54 +39,154 @@ TEST(Scene, Scene_CreateEntity_DoesNotAddRelationshipComponent)
     EXPECT_TRUE(!entity.HasComponent<RelationshipComponent>());
 }
 
-TEST(Scene, Scene_BloomSettings_UseHdrDefaults)
+TEST(Scene, Scene_RenderSettings_UsePhysicalDefaults)
 {
     const Ref<Scene> scene = CreateRef<Scene>();
-    const auto& bloom = scene->GetBloomSettings();
 
-    EXPECT_NEAR(0.5f, bloom.Threshold, 1e-5f);
-    EXPECT_NEAR(0.25f, bloom.Knee, 1e-5f);
+    const auto& bloom = scene->GetBloomSettings();
     EXPECT_NEAR(0.04f, bloom.Intensity, 1e-5f);
     EXPECT_NEAR(1.0f, bloom.Radius, 1e-5f);
+
+    const auto& exposure = scene->GetExposureSettings();
+    EXPECT_TRUE(exposure.Mode == ExposureMode::Automatic);
+    EXPECT_NEAR(0.0f, exposure.Compensation, 1e-5f);
+    EXPECT_TRUE(exposure.MinEV100 < exposure.MaxEV100);
+
+    EXPECT_TRUE(scene->GetTonemapSettings().Operator == Tonemapper::AgX);
+    EXPECT_TRUE(scene->GetEnvironmentSettings().Intensity > 1000.0f);
 }
 
-TEST(Scene, SceneSerializer_BloomSettings_RoundTripsFields)
+TEST(Scene, SceneSerializer_RenderSettings_RoundTripFields)
 {
     const Ref<Scene> authoring = CreateRef<Scene>();
     auto& bloom = authoring->GetBloomSettings();
-    bloom.Threshold = 0.35f;
-    bloom.Knee = 0.15f;
-    bloom.Intensity = 0.55f;
+    bloom.Intensity = 0.15f;
     bloom.Radius = 2.5f;
 
+    auto& exposure = authoring->GetExposureSettings();
+    exposure.Mode = ExposureMode::Manual;
+    exposure.EV100 = 9.5f;
+    exposure.Compensation = -1.25f;
+    exposure.MinEV100 = 2.0f;
+    exposure.MaxEV100 = 16.0f;
+    exposure.AdaptationSpeedUp = 4.0f;
+    exposure.AdaptationSpeedDown = 0.5f;
+
+    authoring->GetTonemapSettings().Operator = Tonemapper::PbrNeutral;
+
+    auto& environment = authoring->GetEnvironmentSettings();
+    environment.Intensity = 8000.0f;
+    environment.ClampSkyboxSun = false;
+
     const Testing::TempDir dir;
-    const auto path = dir.File("bloom-settings.epscene");
+    const auto path = dir.File("render-settings.epscene");
     EP_REQUIRE(SceneSerializer(authoring).Serialize(path));
 
     const Ref<Scene> loaded = CreateRef<Scene>();
     EP_REQUIRE(SceneSerializer(loaded).Deserialize(path));
+
     const auto& loadedBloom = loaded->GetBloomSettings();
-    EXPECT_NEAR(0.35f, loadedBloom.Threshold, 1e-5f);
-    EXPECT_NEAR(0.15f, loadedBloom.Knee, 1e-5f);
-    EXPECT_NEAR(0.55f, loadedBloom.Intensity, 1e-5f);
+    EXPECT_NEAR(0.15f, loadedBloom.Intensity, 1e-5f);
     EXPECT_NEAR(2.5f, loadedBloom.Radius, 1e-5f);
+
+    const auto& loadedExposure = loaded->GetExposureSettings();
+    EXPECT_TRUE(loadedExposure.Mode == ExposureMode::Manual);
+    EXPECT_NEAR(9.5f, loadedExposure.EV100, 1e-5f);
+    EXPECT_NEAR(-1.25f, loadedExposure.Compensation, 1e-5f);
+    EXPECT_NEAR(2.0f, loadedExposure.MinEV100, 1e-5f);
+    EXPECT_NEAR(16.0f, loadedExposure.MaxEV100, 1e-5f);
+    EXPECT_NEAR(4.0f, loadedExposure.AdaptationSpeedUp, 1e-5f);
+    EXPECT_NEAR(0.5f, loadedExposure.AdaptationSpeedDown, 1e-5f);
+
+    EXPECT_TRUE(loaded->GetTonemapSettings().Operator == Tonemapper::PbrNeutral);
+    EXPECT_NEAR(8000.0f, loaded->GetEnvironmentSettings().Intensity, 1e-2f);
+    EXPECT_TRUE(!loaded->GetEnvironmentSettings().ClampSkyboxSun);
 }
 
-TEST(Scene, Scene_Copy_CarriesBloomSettings)
+TEST(Scene, Scene_Copy_CarriesRenderSettings)
 {
     const Ref<Scene> scene = CreateRef<Scene>();
-    auto& bloom = scene->GetBloomSettings();
-    bloom.Threshold = 0.35f;
-    bloom.Knee = 0.15f;
-    bloom.Intensity = 0.55f;
-    bloom.Radius = 2.5f;
+    scene->GetBloomSettings().Intensity = 0.15f;
+    scene->GetBloomSettings().Radius = 2.5f;
+    scene->GetExposureSettings().Mode = ExposureMode::Manual;
+    scene->GetExposureSettings().EV100 = 6.0f;
+    scene->GetTonemapSettings().Operator = Tonemapper::Aces;
 
     const Ref<Scene> copy = Scene::Copy(scene);
-    const auto& copied = copy->GetBloomSettings();
-    EXPECT_NEAR(0.35f, copied.Threshold, 1e-5f);
-    EXPECT_NEAR(0.15f, copied.Knee, 1e-5f);
-    EXPECT_NEAR(0.55f, copied.Intensity, 1e-5f);
-    EXPECT_NEAR(2.5f, copied.Radius, 1e-5f);
+    EXPECT_NEAR(0.15f, copy->GetBloomSettings().Intensity, 1e-5f);
+    EXPECT_NEAR(2.5f, copy->GetBloomSettings().Radius, 1e-5f);
+    EXPECT_TRUE(copy->GetExposureSettings().Mode == ExposureMode::Manual);
+    EXPECT_NEAR(6.0f, copy->GetExposureSettings().EV100, 1e-5f);
+    EXPECT_TRUE(copy->GetTonemapSettings().Operator == Tonemapper::Aces);
+}
+
+// Version 1 scenes stored unitless light intensities and a linear exposure multiplier. Loading must express the same
+// image brightness in photometric units: every light scaled by 1.2 * 2^15 under a manual exposure of EV100 15 (less
+// the old exposure's stops), point lights converted from intensity to luminous power.
+TEST(Scene, SceneSerializer_Version1Scene_MigratesLightingToPhysicalUnits)
+{
+    const std::string legacyScene = R"({
+        "Scene": {
+            "Name": "Legacy",
+            "Handle": 1,
+            "Environment": { "AmbientIntensity": 0.5, "Exposure": 2.0 },
+            "Bloom": { "Threshold": 1.0, "Knee": 0.25, "Intensity": 0.35, "Radius": 1.0 },
+            "Entities": [
+                { "IDComponent": { "ID": 10 }, "TagComponent": { "Tag": "Sun" },
+                  "DirectionalLightComponent": { "Color": [1.0, 1.0, 1.0], "Intensity": 3.0 } },
+                { "IDComponent": { "ID": 11 }, "TagComponent": { "Tag": "Lamp" },
+                  "PointLightComponent": { "Color": [1.0, 0.5, 0.25], "Intensity": 2.0, "Range": 6.0 } }
+            ]
+        }
+    })";
+
+    const Testing::TempDir dir;
+    const auto path = dir.File("legacy.epscene");
+
+    {
+        std::ofstream stream(path);
+        stream << legacyScene;
+    }
+
+    const Ref<Scene> scene = CreateRef<Scene>();
+    EP_REQUIRE(SceneSerializer(scene).Deserialize(path));
+
+    constexpr float scale = 1.2f * 32768.0f;
+    const auto& exposure = scene->GetExposureSettings();
+    EXPECT_TRUE(exposure.Mode == ExposureMode::Manual);
+    EXPECT_NEAR(14.0f, exposure.EV100, 1e-4f); // 15 EV less one stop for the old 2x exposure
+    EXPECT_NEAR(0.5f * scale, scene->GetEnvironmentSettings().Intensity, 1e-1f);
+
+    // Threshold-based bloom values do not carry over to energy-conserving bloom.
+    EXPECT_NEAR(BloomSettings{}.Intensity, scene->GetBloomSettings().Intensity, 1e-5f);
+
+    const Entity sun = scene->FindEntityByName("Sun");
+    EP_REQUIRE(sun && sun.HasComponent<DirectionalLightComponent>());
+    EXPECT_NEAR(3.0f * scale, sun.GetComponent<DirectionalLightComponent>().Intensity, 1.0f);
+
+    const Entity lamp = scene->FindEntityByName("Lamp");
+    EP_REQUIRE(lamp && lamp.HasComponent<PointLightComponent>());
+    EXPECT_NEAR(2.0f * scale * 4.0f * glm::pi<float>(), lamp.GetComponent<PointLightComponent>().Intensity, 10.0f);
+    EXPECT_NEAR(6.0f, lamp.GetComponent<PointLightComponent>().Range, 1e-5f);
+}
+
+TEST(Scene, SceneSerializer_SavedScene_IsCurrentVersionAndSkipsMigration)
+{
+    const Ref<Scene> authoring = CreateRef<Scene>();
+    Entity sun = authoring->CreateEntity("Sun");
+    sun.AddComponent<DirectionalLightComponent>().Intensity = 80000.0f;
+
+    const Testing::TempDir dir;
+    const auto path = dir.File("current.epscene");
+    EP_REQUIRE(SceneSerializer(authoring).Serialize(path));
+
+    std::ifstream stream(path);
+    const auto data = nlohmann::json::parse(stream);
+    EXPECT_EQ(2u, data["Scene"]["Version"].get<uint32_t>());
+
+    const Ref<Scene> loaded = CreateRef<Scene>();
+    EP_REQUIRE(SceneSerializer(loaded).Deserialize(path));
+    EXPECT_NEAR(80000.0f, loaded->FindEntityByName("Sun").GetComponent<DirectionalLightComponent>().Intensity, 1e-2f);
 }
 
 TEST(Scene, Scene_SetParent_AddsAndRemovesSparseRelationshipComponents)

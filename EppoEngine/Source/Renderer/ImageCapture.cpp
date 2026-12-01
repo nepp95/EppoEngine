@@ -30,6 +30,7 @@ namespace Eppo
                 Log::Error("ImageCapture only reads RGBA8 images; '{}' has another format.", desc.debugName);
                 return std::nullopt;
             }
+
             if (desc.sampleCount > 1)
             {
                 Log::Error("ImageCapture cannot read multisampled image '{}'; resolve it first.", desc.debugName);
@@ -62,19 +63,23 @@ namespace Eppo
             commandList->copyTexture(staging, nvrhi::TextureSlice(), image->GetTexture(), nvrhi::TextureSlice());
             commandList->close();
             device->executeCommandList(commandList);
+
             if (!device->waitForIdle())
                 return std::nullopt;
 
             size_t rowPitch = 0;
+
             const auto* mapped = static_cast<const uint8_t*>(
                 device->mapStagingTexture(staging, nvrhi::TextureSlice(), nvrhi::CpuAccessMode::Read, &rowPitch)
             );
+
             if (!mapped)
                 return std::nullopt;
 
             CapturedImage captured{ .Width = desc.width, .Height = desc.height };
             const size_t rowSize = static_cast<size_t>(desc.width) * 4;
             captured.Pixels.resize(rowSize * desc.height);
+
             for (uint32_t y = 0; y < desc.height; y++)
                 std::memcpy(captured.Pixels.data() + y * rowSize, mapped + y * rowPitch, rowSize);
 
@@ -109,6 +114,7 @@ namespace Eppo
             const auto width = static_cast<int>(image.Width);
             const auto height = static_cast<int>(image.Height);
             bool written = false;
+
             if (keepAlpha)
             {
                 written = stbi_write_png_to_func(writeToStream, &file, width, height, 4, image.Pixels.data(), width * 4) != 0;
@@ -116,10 +122,13 @@ namespace Eppo
             else
             {
                 std::vector<uint8_t> rgb(static_cast<size_t>(image.Width) * image.Height * 3);
+
                 for (size_t i = 0, pixelCount = static_cast<size_t>(image.Width) * image.Height; i < pixelCount; i++)
                     std::memcpy(rgb.data() + i * 3, image.Pixels.data() + i * 4, 3);
+
                 written = stbi_write_png_to_func(writeToStream, &file, width, height, 3, rgb.data(), width * 3) != 0;
             }
+
             return written && file.good();
         }
     }

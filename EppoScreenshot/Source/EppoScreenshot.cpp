@@ -33,16 +33,20 @@ namespace Eppo
                 (help ? std::cout : std::cerr) << *message << '\n';
                 if (!help)
                     std::cerr << "Run with --help for the available options.\n";
+
                 return help ? 0 : 2;
             }
+
             ScreenshotOptions options = std::get<ScreenshotOptions>(std::move(parsed));
 
             // Relative paths are given from where the tool was started; the engine then runs from the directory that holds
             // its shader sources. The error_code overloads keep a bad path a reported error instead of an exception.
             std::error_code error;
             options.ProjectPath = std::filesystem::absolute(options.ProjectPath, error);
+
             if (!error)
                 options.OutputPath = std::filesystem::absolute(options.OutputPath, error);
+
             if (error)
             {
                 std::cerr << "Invalid path: " << error.message() << '\n';
@@ -51,11 +55,13 @@ namespace Eppo
 
             if (options.EngineDirectory.empty())
                 options.EngineDirectory = EP_SCREENSHOT_ENGINE_DIR;
+
             if (!std::filesystem::exists(options.EngineDirectory / "Resources" / "Shaders", error) || error)
             {
                 std::cerr << "No Resources/Shaders in '" << options.EngineDirectory.string() << "'; pass --engine-dir.\n";
                 return 2;
             }
+
             std::filesystem::current_path(options.EngineDirectory, error);
             if (error)
             {

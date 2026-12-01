@@ -1,0 +1,72 @@
+# Rendering pipeline
+
+`SceneRenderer` is a physically based deferred renderer. It owns the frame data, the draw list and the geometry and
+lighting passes; every other stage is a feature class in `EppoEngine/Source/Renderer/Features/` that records its
+own passes into the shared `SceneRenderContext`.
+
+## Frame order
+
+All of a frame is recorded in one render command (`SceneRenderer::RecordFrame`):
+
+| Step | Owner | Shader(s) | Output |
+| --- | --- | --- | --- |
+| Upload | `SceneRenderer` + features | — | frame, light, shadow, environment buffers; draw list |
+| Environment bake (only when the sky changed) | `EnvironmentRenderer` | `iblSkyToCube`, `iblEnvironmentMip`, `iblIrradiance`, `iblPrefilter`, `iblDfgLut` (once) | environment / irradiance / prefilter cubes, DFG LUT |
+| Shadow maps | `ShadowRenderer` | `shadowDepth` | 4 directional cascades, point light cube array |
+| G-buffer | `SceneRenderer` | `geometry` | GB0-GB3 + depth (layout in `Includes/gbuffer.hlsli`) |
+| Ambient occlusion | `AmbientOcclusionRenderer` | `ssao`, `ssaoBlur` | occlusion term |
+| Deferred lighting | `SceneRenderer` | `lighting` | pre-exposed HDR scene color |
+| Sky | `EnvironmentRenderer` | `skybox` | background pixels of the scene color |
+| Exposure | `PostProcessRenderer` | `exposureHistogram`, `exposureAdapt` (compute) | exposure buffer for the next frame |
+| Bloom | `PostProcessRenderer` | `bloomDownSample`, `bloomUpSample` | bloom pyramid |
+| Tonemap | `PostProcessRenderer` | `tonemap` | final RGBA8 sRGB image (`GetFinalImage`) |
+| Debug wireframes | `SceneRenderer` | `wireframe` | drawn over the final image |
+
+## Units and exposure
+
+Lighting is photometric, so a scene lit like the real world needs an exposure like a real camera:
+
+- Directional light `Intensity`: illuminance in **lux** (sun ~100,000 lx).
+- Point light `Intensity`: luminous power in **lumens** (60 W bulb ~800 lm); the renderer converts to candela.
+- `EnvironmentSettings::Intensity`: luminance in **cd/m²** of a sky color or skybox value of 1.0.
+- Emissive material values are display-relative (glTF has no emissive units): they bypass exposure.
+- Exposure is **EV100**, manual or automatic (histogram metering). Lighting is *pre-exposed*: every pass that
+  outputs radiance multiplies by `ExposureData::Exposure` before storing it, which keeps physical values inside
+  half-float range. Shaders read it from the exposure structured buffer.
+
+Scenes saved before version 2 used unitless intensities; `SceneSerializer` converts them on load
+(see `SceneSerializer_Version1Scene_MigratesLightingToPhysicalUnits`).
+
+## Shading model
+
+`Includes/brdf.hlsli`: GGX + height-correlated Smith visibility + Schlick Fresnel with multiple-scattering energy
+compensation, Lambert diffuse, and a clearcoat lobe. Image based lighting (`Includes/environment.hlsli`) uses the
+split-sum approximation with a DFG LUT, specular occlusion and multi-bounce AO. Supported glTF extensions:
+`KHR_materials_emissive_strength`, `KHR_materials_ior`, `KHR_materials_specular`, `KHR_materials_clearcoat`.
+
+## Shader conventions
+
+- Shared struct layouts live in `Resources/Shaders/Includes/*.hlsli` and are mirrored in C++ (most in
+  `Renderer/Features/SceneRenderData.h`). Change both sides together; `static_assert`s guard the sizes.
+- Push constants are always `ConstantBuffer<PushConstants> uPC : register(b0, space0)` with `PUSH_CONSTANTS`
+  (DX12 reflection finds them by the name `uPC`).
+- Sets 1 and 2 are the bindless heaps (`ResourceDescriptorHeap` / `SamplerDescriptorHeap`). Static bindings live in
+  set 0, and a pass must set exactly the resources the shader uses: DXC strips unused declarations.
+- Vertex inputs are reflected into the input layout, so a vertex shader must reference every `MeshVertex`
+  attribute (see `shadowDepth.hlsl`), or the remaining offsets shift.
+- A source with `CSMain` is a compute shader; dispatch it through a `ComputePass`.
+- Resolve bindless views (`GetBindlessIndex`) before a frame's passes bind the heap, i.e. in a feature's upload
+  step: registering a view can grow the heap and invalidate descriptor sets already bound in the command list.
+
+## Adding a render feature
+
+1. Write the shader(s) in `EppoEditor/Resources/Shaders/` and add the names to `s_EngineShaderNames` in
+   `Renderer.cpp` (the exporter packs exactly that list).
+2. Add a class under `Renderer/Features/` that creates its passes (`RenderUtils::CreateFullscreenPass`,
+   `RenderUtils::CreateComputePass`) and exposes `Prepare` (CPU, main thread), an upload step and `Render`
+   (render thread) methods taking the `SceneRenderContext`.
+3. Wrap each recorded step in a `ScopedGpuPass` so it shows up in the Scene Renderer panel, and add its row to
+   `SceneRenderer::RenderGui`.
+4. Call it from `SceneRenderer::PrepareRenderData` / `RecordFrame` and resize it in `SceneRenderer::Resize`.
+5. If it has settings, add them to `Scene` and follow [Adding a component](adding-a-component.md)'s checklist for
+   both serialization paths, `Scene::Copy` and the Scene Settings panel.

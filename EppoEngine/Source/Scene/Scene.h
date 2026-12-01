@@ -17,20 +17,55 @@ namespace Eppo
     class PhysicsWorld;
     class SceneSerializer;
 
+    // Sky and image based lighting. Sky colors and skybox texels are relative radiance; Intensity converts them to
+    // luminance, so the sky lights the scene in the same photometric units as the lights do.
     struct EnvironmentSettings
     {
-        AssetHandle SkyboxHandle = 0;
+        AssetHandle SkyboxHandle = 0; // equirectangular HDR image; without one the gradient below is used
         glm::vec3 ZenithColor = { 0.35f, 0.45f, 0.55f };
         glm::vec3 HorizonColor = { 0.65f, 0.66f, 0.67f };
         glm::vec3 GroundColor = { 0.20f, 0.17f, 0.13f };
-        float AmbientIntensity = 1.0f;
-        float Exposure = 1.0f;
+        float Intensity = 20000.0f; // cd/m2 per unit of sky color or skybox value
+        // Keeps the sun disk of an HDR skybox out of the (unshadowed) image based lighting, so that a directional
+        // light can stand in for the sun with proper shadows. The visible sky is unaffected.
+        bool ClampSkyboxSun = true;
     };
 
+    enum class ExposureMode : uint8_t
+    {
+        Manual = 0,
+        Automatic = 1,
+    };
+
+    // Camera exposure in EV100 (exposure value at ISO 100). Sunny daylight is about 15, an overcast day 12, a bright
+    // interior 7 and a dim interior 4.
+    struct ExposureSettings
+    {
+        ExposureMode Mode = ExposureMode::Automatic;
+        float EV100 = 14.0f; // used in manual mode
+        float Compensation = 0.0f; // EV added to automatic exposure; positive brightens the image
+        float MinEV100 = -4.0f; // automatic exposure range
+        float MaxEV100 = 18.0f;
+        float AdaptationSpeedUp = 3.0f; // per second, when the scene gets brighter
+        float AdaptationSpeedDown = 1.0f; // per second, when the scene gets darker
+    };
+
+    enum class Tonemapper : uint8_t
+    {
+        AgX = 0,
+        AgXPunchy = 1,
+        PbrNeutral = 2,
+        Aces = 3,
+    };
+
+    struct TonemapSettings
+    {
+        Tonemapper Operator = Tonemapper::AgX;
+    };
+
+    // Energy-conserving bloom: Intensity is the fraction of the image replaced by its blurred copy.
     struct BloomSettings
     {
-        float Threshold = 0.5f;
-        float Knee = 0.25f;
         float Intensity = 0.04f;
         float Radius = 1.0f;
     };
@@ -112,6 +147,10 @@ namespace Eppo
 
         [[nodiscard]] auto GetEnvironmentSettings() -> EnvironmentSettings& { return m_EnvironmentSettings; }
         [[nodiscard]] auto GetEnvironmentSettings() const -> const EnvironmentSettings& { return m_EnvironmentSettings; }
+        [[nodiscard]] auto GetExposureSettings() -> ExposureSettings& { return m_ExposureSettings; }
+        [[nodiscard]] auto GetExposureSettings() const -> const ExposureSettings& { return m_ExposureSettings; }
+        [[nodiscard]] auto GetTonemapSettings() -> TonemapSettings& { return m_TonemapSettings; }
+        [[nodiscard]] auto GetTonemapSettings() const -> const TonemapSettings& { return m_TonemapSettings; }
         [[nodiscard]] auto GetBloomSettings() -> BloomSettings& { return m_BloomSettings; }
         [[nodiscard]] auto GetBloomSettings() const -> const BloomSettings& { return m_BloomSettings; }
         [[nodiscard]] auto GetSsaoSettings() -> SsaoSettings& { return m_SsaoSettings; }
@@ -136,6 +175,8 @@ namespace Eppo
         Ref<PhysicsWorld> m_PhysicsWorld;
 
         EnvironmentSettings m_EnvironmentSettings;
+        ExposureSettings m_ExposureSettings;
+        TonemapSettings m_TonemapSettings;
         BloomSettings m_BloomSettings;
         SsaoSettings m_SsaoSettings;
 

@@ -42,6 +42,22 @@ namespace Eppo
         [[nodiscard]] auto GetCenter() const -> glm::vec3 { return (Min + Max) * 0.5f; }
         [[nodiscard]] auto GetHalfExtent() const -> glm::vec3 { return (Max - Min) * 0.5f; }
         [[nodiscard]] auto IsValid() const -> bool { return Min.x <= Max.x; }
+
+        // Bounds of this box after an affine transform (Arvo 1990).
+        [[nodiscard]] auto Transformed(const glm::mat4& transform) const -> AABB
+        {
+            if (!IsValid())
+                return *this;
+
+            const glm::vec3 center(transform * glm::vec4(GetCenter(), 1.0f));
+
+            const glm::mat3 absolute(
+                glm::abs(glm::vec3(transform[0])), glm::abs(glm::vec3(transform[1])), glm::abs(glm::vec3(transform[2]))
+            );
+
+            const glm::vec3 extent = absolute * GetHalfExtent();
+            return AABB{ .Min = center - extent, .Max = center + extent };
+        }
     };
 
     struct Primitive
@@ -51,6 +67,7 @@ namespace Eppo
         uint64_t VertexCount = 0;
         uint64_t IndexCount = 0;
         Ref<Material> Material = nullptr;
+        AABB Bounds; // in submesh space, the space of its vertex positions
     };
 
     struct Submesh
