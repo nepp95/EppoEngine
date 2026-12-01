@@ -2,6 +2,7 @@
 #include "Renderer/Buffer/VertexBuffer.h"
 
 #include "Renderer/DeviceManager.h"
+#include "Renderer/GpuMemoryTracker.h"
 #include "Renderer/Mesh.h"
 #include "Renderer/Vertex.h"
 
@@ -64,7 +65,7 @@ namespace Eppo
         if (m_CpuWritable)
             bufferDesc.cpuAccess = nvrhi::CpuAccessMode::Write;
 
-        auto buffer = device->createBuffer(bufferDesc);
+        auto buffer = GpuMemoryTracker::Track(device->createBuffer(bufferDesc));
         if (isResize)
         {
             const nvrhi::CommandListHandle cmdList = device->createCommandList();
