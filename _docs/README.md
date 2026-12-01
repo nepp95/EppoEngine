@@ -15,11 +15,11 @@ skill too.
 - [Adding a script internal call](adding-a-script-internal-call.md)
 - [Adding an event type](adding-an-event-type.md)
 - [Adding a collider shape](adding-a-collider-shape.md)
-- [Rendering pipeline](rendering-pipeline.md)
+- [Rendering pipeline](renderer/rendering-pipeline.md)
 
 Tools:
 
-- [Screenshot tool](screenshot-tool.md): render a scene to a PNG from the command line
+- [Screenshot tool](renderer/screenshot-tool.md): render a scene to a PNG from the command line
 
 ## Note on the two serialization paths
 
