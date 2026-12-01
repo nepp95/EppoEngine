@@ -6,8 +6,8 @@
 
 namespace Eppo
 {
-    StorageBuffer::StorageBuffer(const uint32_t structStride, const uint64_t initialSize, std::string debugName)
-        : m_Stride(structStride), m_DebugName(std::move(debugName))
+    StorageBuffer::StorageBuffer(const uint32_t structStride, const uint64_t initialSize, std::string debugName, const bool writable)
+        : m_Stride(structStride), m_DebugName(std::move(debugName)), m_Writable(writable)
     {
         EP_PROFILE_FN("StorageBuffer::StorageBuffer");
 
@@ -59,6 +59,7 @@ namespace Eppo
             .byteSize = m_Size,
             .structStride = m_Stride,
             .debugName = m_DebugName,
+            .canHaveUAVs = m_Writable,
             .initialState = nvrhi::ResourceStates::ShaderResource,
             .keepInitialState = true,
         };

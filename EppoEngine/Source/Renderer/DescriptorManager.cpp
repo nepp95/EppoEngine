@@ -97,6 +97,28 @@ namespace Eppo
         return { shared_from_this(), slot, BindlessHeapType::Sampler };
     }
 
+    auto DescriptorManager::RegisterStorage(const Ref<Image>& image, const uint32_t mipLevel) -> BindlessHandle
+    {
+        const auto& dm = DeviceManager::Get();
+        const auto device = dm->GetDevice();
+
+        const std::scoped_lock lock(m_ResourceHeap->Mutex);
+
+        const uint32_t slot = GetNextSlot(device, m_ResourceHeap);
+        if (slot == std::numeric_limits<uint32_t>::max())
+            return {};
+
+        const auto item = nvrhi::BindingSetItem::Texture_UAV(
+            slot, image->GetTexture(), image->GetFormat(),
+            nvrhi::TextureSubresourceSet(mipLevel, 1, 0, nvrhi::TextureSubresourceSet::AllArraySlices), image->GetStorageDimension()
+        );
+
+        EP_ASSERT(m_ResourceHeap->DescriptorTable->getCapacity() > slot);
+        device->writeDescriptorTable(m_ResourceHeap->DescriptorTable, item);
+
+        return { shared_from_this(), slot, BindlessHeapType::Resource };
+    }
+
     auto DescriptorManager::GetResourceDT() const -> nvrhi::DescriptorTableHandle
     {
         if (m_ResourceHeap)
@@ -115,7 +137,38 @@ namespace Eppo
     {
         const auto& heap = type == BindlessHeapType::Resource ? m_ResourceHeap : m_SamplerHeap;
         const std::scoped_lock lock(heap->Mutex);
-        heap->FreeList.emplace_back(index);
+        heap->Retired.emplace_back(index);
+    }
+
+    auto DescriptorManager::CollectGarbage() -> void
+    {
+        EP_PROFILE_FN("DescriptorManager::CollectGarbage");
+
+        const auto device = DeviceManager::Get()->GetDevice();
+        CollectGarbage(device, m_ResourceHeap);
+        CollectGarbage(device, m_SamplerHeap);
+    }
+
+    auto DescriptorManager::CollectGarbage(nvrhi::IDevice* device, const ScopedPtr<Heap>& heap) -> void
+    {
+        const std::scoped_lock lock(heap->Mutex);
+
+        // Batches complete in submission order, so stop at the first one the GPU has not reached yet.
+        while (!heap->InFlight.empty() && device->pollEventQuery(heap->InFlight.front().Query))
+        {
+            const auto& slots = heap->InFlight.front().Slots;
+            heap->FreeList.insert(heap->FreeList.end(), slots.begin(), slots.end());
+            heap->InFlight.pop_front();
+        }
+
+        if (heap->Retired.empty())
+            return;
+
+        // The query completes once everything submitted so far has, which covers every frame that could still
+        // reference the slots released since the last call.
+        RetiredBatch batch{ .Query = device->createEventQuery(), .Slots = std::exchange(heap->Retired, {}) };
+        device->setEventQuery(batch.Query, nvrhi::CommandQueue::Graphics);
+        heap->InFlight.push_back(std::move(batch));
     }
 
     auto DescriptorManager::GetNextSlot(nvrhi::IDevice* device, const ScopedPtr<Heap>& heap) -> uint32_t

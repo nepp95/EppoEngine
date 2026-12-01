@@ -785,8 +785,14 @@ namespace Eppo
         CopyComponent<RelationshipComponent>(srcRegistry, dstRegistry, entityMap);
 
         newScene->m_EnvironmentSettings = scene->m_EnvironmentSettings;
+        newScene->m_ExposureSettings = scene->m_ExposureSettings;
+        newScene->m_TonemapSettings = scene->m_TonemapSettings;
         newScene->m_BloomSettings = scene->m_BloomSettings;
-        newScene->m_SsaoSettings = scene->m_SsaoSettings;
+        newScene->m_AmbientOcclusionSettings = scene->m_AmbientOcclusionSettings;
+        newScene->m_ShadowSettings = scene->m_ShadowSettings;
+        newScene->m_AntiAliasingSettings = scene->m_AntiAliasingSettings;
+        newScene->m_ReflectionSettings = scene->m_ReflectionSettings;
+        newScene->m_VolumetricFogSettings = scene->m_VolumetricFogSettings;
 
         return newScene;
     }
@@ -795,15 +801,14 @@ namespace Eppo
     {
         EP_PROFILE_FN("Scene::RenderScene");
 
-        sceneRenderer->SubmitEnvironmentSettings(m_EnvironmentSettings);
-        sceneRenderer->SubmitBloomSettings(m_BloomSettings);
-        sceneRenderer->SubmitSsaoSettings(m_SsaoSettings);
-
         for (const auto view = m_Registry.view<DirectionalLightComponent, TransformComponent>(); const auto& entity : view)
         {
             const auto& lightComponent = view.get<DirectionalLightComponent>(entity);
             const glm::vec3 direction = GetWorldRotation(Entity(entity, this)) * glm::vec3(0.0f, -1.0f, 0.0f);
-            sceneRenderer->SubmitDirectionalLight(direction, lightComponent.Color, lightComponent.Intensity);
+
+            sceneRenderer->SubmitDirectionalLight(
+                direction, lightComponent.Color, lightComponent.Intensity, lightComponent.AngularDiameter
+            );
         }
 
         for (const auto view = m_Registry.view<PointLightComponent, TransformComponent>(); const auto& entity : view)

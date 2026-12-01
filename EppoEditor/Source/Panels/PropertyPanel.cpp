@@ -285,9 +285,14 @@ namespace Eppo
             [](auto& component) -> auto
             {
                 ImGui::ColorEdit3("Color", glm::value_ptr(component.Color));
-                ImGui::DragFloat("Intensity", &component.Intensity, 0.1f, 0.0f, 0.0f);
+                ImGui::DragFloat("Illuminance (lux)", &component.Intensity, 100.0f, 0.0f, 200000.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
+                ImGui::SetItemTooltip("Direct sunlight ~100,000 lx, overcast daylight ~10,000 lx, moonlight ~0.3 lx.");
+
                 if (component.Intensity < 0.0f)
                     component.Intensity = 0.0f;
+
+                ImGui::DragFloat("Angular diameter", &component.AngularDiameter, 0.01f, 0.0f, 10.0f, "%.2f deg");
+                ImGui::SetItemTooltip("Apparent size of the light source; the sun is ~0.53 deg. Larger values soften shadows faster.");
             }
         );
 
@@ -296,7 +301,9 @@ namespace Eppo
             [](auto& component) -> auto
             {
                 ImGui::ColorEdit3("Color", glm::value_ptr(component.Color));
-                ImGui::DragFloat("Intensity", &component.Intensity, 0.1f, 0.0f, 0.0f);
+                ImGui::DragFloat("Power (lm)", &component.Intensity, 10.0f, 0.0f, 1000000.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
+                ImGui::SetItemTooltip("Luminous power. A 60 W incandescent bulb emits ~800 lm, a candle ~12 lm.");
+
                 if (component.Intensity < 0.0f)
                     component.Intensity = 0.0f;
                 ImGui::DragFloat("Range", &component.Range, 0.1f, 0.01f, 0.0f);

@@ -28,30 +28,131 @@ namespace Eppo
             return glm::translate(glm::mat4(1.0f), translation) * glm::mat4(rotation) * glm::scale(glm::mat4(1.0f), scale);
         }
 
-        auto GetEmissiveStrength(const tg3_material& material) -> double
+        auto ToStringView(const tg3_str& str) -> std::string_view
         {
-            for (uint32_t i = 0; i < material.ext.extensions_count; i++)
-            {
-                const auto& extension = material.ext.extensions[i];
-                if (std::string_view(extension.name.data, extension.name.len) != "KHR_materials_emissive_strength")
-                    continue;
-                if (extension.value.type != TG3_VALUE_OBJECT)
-                    break;
+            return { str.data, str.len };
+        }
 
-                for (uint32_t j = 0; j < extension.value.object_count; j++)
-                {
-                    const auto& member = extension.value.object_data[j];
-                    if (std::string_view(member.key.data, member.key.len) != "emissiveStrength")
-                        continue;
-                    if (member.value.type == TG3_VALUE_REAL)
-                        return member.value.real_val;
-                    if (member.value.type == TG3_VALUE_INT)
-                        return static_cast<double>(member.value.int_val);
-                }
-                break;
+        // Extension payloads are generic JSON values; these helpers read the few shapes material extensions use.
+        auto FindExtension(const tg3_extras_ext& ext, const std::string_view name) -> const tg3_value*
+        {
+            for (uint32_t i = 0; i < ext.extensions_count; i++)
+            {
+                const auto& extension = ext.extensions[i];
+                if (ToStringView(extension.name) == name && extension.value.type == TG3_VALUE_OBJECT)
+                    return &extension.value;
             }
 
-            return 1.0;
+            return nullptr;
+        }
+
+        auto FindMember(const tg3_value* object, const std::string_view key) -> const tg3_value*
+        {
+            if (!object || object->type != TG3_VALUE_OBJECT)
+                return nullptr;
+
+            for (uint32_t i = 0; i < object->object_count; i++)
+            {
+                if (ToStringView(object->object_data[i].key) == key)
+                    return &object->object_data[i].value;
+            }
+
+            return nullptr;
+        }
+
+        auto GetNumber(const tg3_value* object, const std::string_view key, const float fallback) -> float
+        {
+            const tg3_value* value = FindMember(object, key);
+            if (!value)
+                return fallback;
+
+            if (value->type == TG3_VALUE_REAL)
+                return static_cast<float>(value->real_val);
+
+            if (value->type == TG3_VALUE_INT)
+                return static_cast<float>(value->int_val);
+
+            return fallback;
+        }
+
+        auto GetVec3(const tg3_value* object, const std::string_view key, const glm::vec3& fallback) -> glm::vec3
+        {
+            const tg3_value* value = FindMember(object, key);
+            if (!value || value->type != TG3_VALUE_ARRAY || value->array_count != 3)
+                return fallback;
+
+            glm::vec3 result = fallback;
+
+            for (uint32_t i = 0; i < 3; i++)
+            {
+                const auto& element = value->array_data[i];
+                if (element.type == TG3_VALUE_REAL)
+                    result[static_cast<glm::length_t>(i)] = static_cast<float>(element.real_val);
+                else if (element.type == TG3_VALUE_INT)
+                    result[static_cast<glm::length_t>(i)] = static_cast<float>(element.int_val);
+            }
+
+            return result;
+        }
+
+        // Index into model.textures of a textureInfo object inside an extension, or -1.
+        auto GetTextureIndex(const tg3_value* object, const std::string_view key) -> int32_t
+        {
+            const tg3_value* textureInfo = FindMember(object, key);
+            const tg3_value* index = FindMember(textureInfo, "index");
+            if (!index || index->type != TG3_VALUE_INT)
+                return -1;
+
+            return static_cast<int32_t>(index->int_val);
+        }
+
+        // glTF texture index (into model.textures) for every material texture slot.
+        using MaterialTextureIndices = std::array<int32_t, static_cast<size_t>(MaterialTextureSlot::Count)>;
+
+        // Indices that do not name a texture backed by an image become -1. Extension indices come straight from the JSON, and
+        // the core ones are not range-checked by the loader either, so a malformed file must not index past the arrays.
+        auto GetMaterialTextureIndices(const tg3_model& model, const tg3_material& material) -> MaterialTextureIndices
+        {
+            MaterialTextureIndices indices{};
+            indices.fill(-1);
+
+            const auto set = [&indices, &model](const MaterialTextureSlot slot, const int32_t index) -> void
+            {
+                const bool validTexture = index >= 0 && static_cast<uint32_t>(index) < model.textures_count;
+                const bool validImage = validTexture && model.textures[index].source >= 0 &&
+                    static_cast<uint32_t>(model.textures[index].source) < model.images_count;
+                indices.at(static_cast<size_t>(slot)) = validImage ? index : -1;
+            };
+
+            set(MaterialTextureSlot::BaseColor, material.pbr_metallic_roughness.base_color_texture.index);
+            set(MaterialTextureSlot::Normal, material.normal_texture.index);
+            set(MaterialTextureSlot::MetallicRoughness, material.pbr_metallic_roughness.metallic_roughness_texture.index);
+            set(MaterialTextureSlot::Occlusion, material.occlusion_texture.index);
+            set(MaterialTextureSlot::Emissive, material.emissive_texture.index);
+
+            const tg3_value* clearcoat = FindExtension(material.ext, "KHR_materials_clearcoat");
+            set(MaterialTextureSlot::Clearcoat, GetTextureIndex(clearcoat, "clearcoatTexture"));
+            set(MaterialTextureSlot::ClearcoatRoughness, GetTextureIndex(clearcoat, "clearcoatRoughnessTexture"));
+
+            const tg3_value* specular = FindExtension(material.ext, "KHR_materials_specular");
+            set(MaterialTextureSlot::Specular, GetTextureIndex(specular, "specularTexture"));
+            set(MaterialTextureSlot::SpecularColor, GetTextureIndex(specular, "specularColorTexture"));
+
+            const tg3_value* transmission = FindExtension(material.ext, "KHR_materials_transmission");
+            set(MaterialTextureSlot::Transmission, GetTextureIndex(transmission, "transmissionTexture"));
+
+            const tg3_value* sheen = FindExtension(material.ext, "KHR_materials_sheen");
+            set(MaterialTextureSlot::SheenColor, GetTextureIndex(sheen, "sheenColorTexture"));
+            set(MaterialTextureSlot::SheenRoughness, GetTextureIndex(sheen, "sheenRoughnessTexture"));
+
+            return indices;
+        }
+
+        // Color textures hold sRGB-encoded values; everything else is linear data.
+        auto IsColorTexture(const MaterialTextureSlot slot) -> bool
+        {
+            return slot == MaterialTextureSlot::BaseColor || slot == MaterialTextureSlot::Emissive ||
+                slot == MaterialTextureSlot::SpecularColor || slot == MaterialTextureSlot::SheenColor;
         }
 
         auto GetSamplerAddressMode(const int32_t wrapMode) -> nvrhi::SamplerAddressMode
@@ -269,6 +370,7 @@ namespace Eppo
             mesh->m_Bounds.Max.y = 2.0f;
         }
 
+        mesh->m_Submeshes.front().Primitives.front().Bounds = mesh->m_Bounds;
         return mesh;
     }
 
@@ -418,6 +520,13 @@ namespace Eppo
                 p.Material = m_Materials.at(mp.material);
         }
 
+        // Per-primitive bounds let the renderer cull the parts of a large mesh, e.g. per shadow map layer.
+        for (auto& primitive : data.Primitives)
+        {
+            for (uint64_t v = primitive.FirstVertex; v < primitive.FirstVertex + primitive.VertexCount; v++)
+                primitive.Bounds.Expand(vertices[v].Position);
+        }
+
         data.VertexBuffer = CreateRef<VertexBuffer>(vertices.data(), static_cast<uint64_t>(vertices.size() * sizeof(Vertex)));
         data.IndexBuffer = CreateRef<IndexBuffer>(indices.data(), static_cast<uint64_t>(indices.size() * sizeof(uint32_t)));
 
@@ -434,6 +543,37 @@ namespace Eppo
     {
         EP_PROFILE_FN("Mesh::ProcessMaterials")
 
+        const auto& renderer = DeviceManager::Get()->GetRenderer();
+
+        const auto resolveSampler = [&model, &renderer](const int32_t textureIndex) -> Ref<Sampler>
+        {
+            const int32_t samplerIndex = model.textures[textureIndex].sampler;
+            if (samplerIndex < 0 || static_cast<uint32_t>(samplerIndex) >= model.samplers_count)
+                return renderer->GetSampler(SamplerSpecification{ .MaxAnisotropy = 16.0f });
+
+            const auto& sampler = model.samplers[samplerIndex];
+
+            const bool linearMin = sampler.min_filter != TG3_TEXTURE_FILTER_NEAREST &&
+                sampler.min_filter != TG3_TEXTURE_FILTER_NEAREST_MIPMAP_NEAREST &&
+                sampler.min_filter != TG3_TEXTURE_FILTER_NEAREST_MIPMAP_LINEAR;
+
+            const bool linearMag = sampler.mag_filter != TG3_TEXTURE_FILTER_NEAREST;
+            // An unspecified filter (-1) means "implementation defined"; give those full trilinear anisotropic filtering.
+            const bool linearMip = sampler.min_filter == -1 || sampler.min_filter == TG3_TEXTURE_FILTER_NEAREST_MIPMAP_LINEAR ||
+                sampler.min_filter == TG3_TEXTURE_FILTER_LINEAR_MIPMAP_LINEAR;
+
+            return renderer->GetSampler(
+                SamplerSpecification{
+                    .AddressModeU = GetSamplerAddressMode(sampler.wrap_s),
+                    .AddressModeV = GetSamplerAddressMode(sampler.wrap_t),
+                    .MinFilter = linearMin,
+                    .MagFilter = linearMag,
+                    .MipFilter = linearMip,
+                    .MaxAnisotropy = linearMin && linearMag && linearMip ? 16.0f : 1.0f,
+                }
+            );
+        };
+
         m_Materials.resize(model.materials_count);
         for (uint32_t i = 0; i < model.materials_count; i++)
         {
@@ -444,11 +584,12 @@ namespace Eppo
             newMat->Roughness = static_cast<float>(material.pbr_metallic_roughness.roughness_factor);
             newMat->Metallic = static_cast<float>(material.pbr_metallic_roughness.metallic_factor);
             newMat->NormalScale = static_cast<float>(material.normal_texture.scale);
-            newMat->EmissiveFactor = glm::make_vec3(material.emissive_factor) * GetEmissiveStrength(material);
+            newMat->OcclusionStrength = static_cast<float>(material.occlusion_texture.strength);
+            newMat->EmissiveFactor = glm::make_vec3(material.emissive_factor);
 
             if (material.alpha_mode.data)
             {
-                const std::string_view alphaMode(material.alpha_mode.data, material.alpha_mode.len);
+                const std::string_view alphaMode = ToStringView(material.alpha_mode);
                 if (alphaMode == "MASK")
                     newMat->AlphaMode = MaterialAlphaMode::Mask;
                 else if (alphaMode == "BLEND")
@@ -458,144 +599,34 @@ namespace Eppo
             newMat->AlphaCutoff = static_cast<float>(material.alpha_cutoff);
             newMat->DoubleSided = material.double_sided != 0;
 
-            if (const int32_t textureIndex = material.pbr_metallic_roughness.base_color_texture.index; textureIndex >= 0)
-            {
-                if (model.textures[textureIndex].sampler >= 0)
-                {
-                    const auto& sampler = model.samplers[model.textures[textureIndex].sampler];
-                    newMat->DiffuseSampler = DeviceManager::Get()->GetRenderer()->GetSampler(
-                        SamplerSpecification{
-                            .AddressModeU = GetSamplerAddressMode(sampler.wrap_s),
-                            .AddressModeV = GetSamplerAddressMode(sampler.wrap_t),
-                            .MinFilter = sampler.min_filter != TG3_TEXTURE_FILTER_NEAREST &&
-                                sampler.min_filter != TG3_TEXTURE_FILTER_NEAREST_MIPMAP_NEAREST &&
-                                sampler.min_filter != TG3_TEXTURE_FILTER_NEAREST_MIPMAP_LINEAR,
-                            .MagFilter = sampler.mag_filter != TG3_TEXTURE_FILTER_NEAREST,
-                            .MipFilter = sampler.min_filter == TG3_TEXTURE_FILTER_NEAREST_MIPMAP_LINEAR ||
-                                sampler.min_filter == TG3_TEXTURE_FILTER_LINEAR_MIPMAP_LINEAR,
-                            .MaxAnisotropy = sampler.min_filter == TG3_TEXTURE_FILTER_LINEAR_MIPMAP_LINEAR &&
-                                    sampler.mag_filter != TG3_TEXTURE_FILTER_NEAREST
-                                ? 16.0f
-                                : 1.0f,
-                        }
-                    );
-                }
-                else
-                {
-                    newMat->DiffuseSampler = DeviceManager::Get()->GetRenderer()->GetSampler({});
-                }
-            }
+            const tg3_value* emissiveStrength = FindExtension(material.ext, "KHR_materials_emissive_strength");
+            newMat->EmissiveStrength = GetNumber(emissiveStrength, "emissiveStrength", 1.0f);
 
-            if (const int32_t textureIndex = material.normal_texture.index; textureIndex >= 0)
-            {
-                if (model.textures[textureIndex].sampler >= 0)
-                {
-                    const auto& sampler = model.samplers[model.textures[textureIndex].sampler];
-                    newMat->NormalSampler = DeviceManager::Get()->GetRenderer()->GetSampler(
-                        SamplerSpecification{
-                            .AddressModeU = GetSamplerAddressMode(sampler.wrap_s),
-                            .AddressModeV = GetSamplerAddressMode(sampler.wrap_t),
-                            .MinFilter = sampler.min_filter != TG3_TEXTURE_FILTER_NEAREST &&
-                                sampler.min_filter != TG3_TEXTURE_FILTER_NEAREST_MIPMAP_NEAREST &&
-                                sampler.min_filter != TG3_TEXTURE_FILTER_NEAREST_MIPMAP_LINEAR,
-                            .MagFilter = sampler.mag_filter != TG3_TEXTURE_FILTER_NEAREST,
-                            .MipFilter = sampler.min_filter == TG3_TEXTURE_FILTER_NEAREST_MIPMAP_LINEAR ||
-                                sampler.min_filter == TG3_TEXTURE_FILTER_LINEAR_MIPMAP_LINEAR,
-                            .MaxAnisotropy = sampler.min_filter == TG3_TEXTURE_FILTER_LINEAR_MIPMAP_LINEAR &&
-                                    sampler.mag_filter != TG3_TEXTURE_FILTER_NEAREST
-                                ? 16.0f
-                                : 1.0f,
-                        }
-                    );
-                }
-                else
-                {
-                    newMat->NormalSampler = DeviceManager::Get()->GetRenderer()->GetSampler({});
-                }
-            }
+            const tg3_value* ior = FindExtension(material.ext, "KHR_materials_ior");
+            newMat->Ior = GetNumber(ior, "ior", 1.5f);
 
-            if (const int32_t textureIndex = material.pbr_metallic_roughness.metallic_roughness_texture.index; textureIndex >= 0)
-            {
-                if (model.textures[textureIndex].sampler >= 0)
-                {
-                    const auto& sampler = model.samplers[model.textures[textureIndex].sampler];
-                    newMat->RoughMetSampler = DeviceManager::Get()->GetRenderer()->GetSampler(
-                        SamplerSpecification{
-                            .AddressModeU = GetSamplerAddressMode(sampler.wrap_s),
-                            .AddressModeV = GetSamplerAddressMode(sampler.wrap_t),
-                            .MinFilter = sampler.min_filter != TG3_TEXTURE_FILTER_NEAREST &&
-                                sampler.min_filter != TG3_TEXTURE_FILTER_NEAREST_MIPMAP_NEAREST &&
-                                sampler.min_filter != TG3_TEXTURE_FILTER_NEAREST_MIPMAP_LINEAR,
-                            .MagFilter = sampler.mag_filter != TG3_TEXTURE_FILTER_NEAREST,
-                            .MipFilter = sampler.min_filter == TG3_TEXTURE_FILTER_NEAREST_MIPMAP_LINEAR ||
-                                sampler.min_filter == TG3_TEXTURE_FILTER_LINEAR_MIPMAP_LINEAR,
-                            .MaxAnisotropy = sampler.min_filter == TG3_TEXTURE_FILTER_LINEAR_MIPMAP_LINEAR &&
-                                    sampler.mag_filter != TG3_TEXTURE_FILTER_NEAREST
-                                ? 16.0f
-                                : 1.0f,
-                        }
-                    );
-                }
-                else
-                {
-                    newMat->RoughMetSampler = DeviceManager::Get()->GetRenderer()->GetSampler({});
-                }
-            }
+            const tg3_value* specular = FindExtension(material.ext, "KHR_materials_specular");
+            newMat->SpecularFactor = GetNumber(specular, "specularFactor", 1.0f);
+            newMat->SpecularColorFactor = GetVec3(specular, "specularColorFactor", glm::vec3(1.0f));
 
-            if (const int32_t textureIndex = material.occlusion_texture.index; textureIndex >= 0)
-            {
-                if (model.textures[textureIndex].sampler >= 0)
-                {
-                    const auto& sampler = model.samplers[model.textures[textureIndex].sampler];
-                    newMat->AOSampler = DeviceManager::Get()->GetRenderer()->GetSampler(
-                        SamplerSpecification{
-                            .AddressModeU = GetSamplerAddressMode(sampler.wrap_s),
-                            .AddressModeV = GetSamplerAddressMode(sampler.wrap_t),
-                            .MinFilter = sampler.min_filter != TG3_TEXTURE_FILTER_NEAREST &&
-                                sampler.min_filter != TG3_TEXTURE_FILTER_NEAREST_MIPMAP_NEAREST &&
-                                sampler.min_filter != TG3_TEXTURE_FILTER_NEAREST_MIPMAP_LINEAR,
-                            .MagFilter = sampler.mag_filter != TG3_TEXTURE_FILTER_NEAREST,
-                            .MipFilter = sampler.min_filter == TG3_TEXTURE_FILTER_NEAREST_MIPMAP_LINEAR ||
-                                sampler.min_filter == TG3_TEXTURE_FILTER_LINEAR_MIPMAP_LINEAR,
-                            .MaxAnisotropy = sampler.min_filter == TG3_TEXTURE_FILTER_LINEAR_MIPMAP_LINEAR &&
-                                    sampler.mag_filter != TG3_TEXTURE_FILTER_NEAREST
-                                ? 16.0f
-                                : 1.0f,
-                        }
-                    );
-                }
-                else
-                {
-                    newMat->AOSampler = DeviceManager::Get()->GetRenderer()->GetSampler({});
-                }
-            }
+            const tg3_value* clearcoat = FindExtension(material.ext, "KHR_materials_clearcoat");
+            newMat->ClearcoatFactor = GetNumber(clearcoat, "clearcoatFactor", 0.0f);
+            newMat->ClearcoatRoughnessFactor = GetNumber(clearcoat, "clearcoatRoughnessFactor", 0.0f);
 
-            if (const int32_t textureIndex = material.emissive_texture.index; textureIndex >= 0)
+            const tg3_value* transmission = FindExtension(material.ext, "KHR_materials_transmission");
+            newMat->TransmissionFactor = GetNumber(transmission, "transmissionFactor", 0.0f);
+
+            const tg3_value* sheen = FindExtension(material.ext, "KHR_materials_sheen");
+            newMat->SheenColorFactor = GetVec3(sheen, "sheenColorFactor", glm::vec3(0.0f));
+            newMat->SheenRoughnessFactor = GetNumber(sheen, "sheenRoughnessFactor", 0.0f);
+
+            // Images are attached once they finish loading (see ProcessImages); samplers are known now.
+            const MaterialTextureIndices textureIndices = GetMaterialTextureIndices(model, material);
+
+            for (size_t slot = 0; slot < textureIndices.size(); slot++)
             {
-                if (model.textures[textureIndex].sampler >= 0)
-                {
-                    const auto& sampler = model.samplers[model.textures[textureIndex].sampler];
-                    newMat->EmissiveSampler = DeviceManager::Get()->GetRenderer()->GetSampler(
-                        SamplerSpecification{
-                            .AddressModeU = GetSamplerAddressMode(sampler.wrap_s),
-                            .AddressModeV = GetSamplerAddressMode(sampler.wrap_t),
-                            .MinFilter = sampler.min_filter != TG3_TEXTURE_FILTER_NEAREST &&
-                                sampler.min_filter != TG3_TEXTURE_FILTER_NEAREST_MIPMAP_NEAREST &&
-                                sampler.min_filter != TG3_TEXTURE_FILTER_NEAREST_MIPMAP_LINEAR,
-                            .MagFilter = sampler.mag_filter != TG3_TEXTURE_FILTER_NEAREST,
-                            .MipFilter = sampler.min_filter == TG3_TEXTURE_FILTER_NEAREST_MIPMAP_LINEAR ||
-                                sampler.min_filter == TG3_TEXTURE_FILTER_LINEAR_MIPMAP_LINEAR,
-                            .MaxAnisotropy = sampler.min_filter == TG3_TEXTURE_FILTER_LINEAR_MIPMAP_LINEAR &&
-                                    sampler.mag_filter != TG3_TEXTURE_FILTER_NEAREST
-                                ? 16.0f
-                                : 1.0f,
-                        }
-                    );
-                }
-                else
-                {
-                    newMat->EmissiveSampler = DeviceManager::Get()->GetRenderer()->GetSampler({});
-                }
+                if (const int32_t textureIndex = textureIndices.at(slot); textureIndex >= 0)
+                    newMat->Textures.at(slot).Sampler = resolveSampler(textureIndex);
             }
 
             m_Materials[i] = newMat;
@@ -608,55 +639,40 @@ namespace Eppo
 
         const auto device = DeviceManager::Get()->GetDevice();
 
-        struct MaterialImages
-        {
-            int32_t Diffuse = -1;
-            int32_t Normal = -1;
-            int32_t RoughMet = -1;
-            int32_t AO = -1;
-            int32_t Emissive = -1;
-        };
-
         struct ImageProperties
         {
             nvrhi::Format ImageFormat = nvrhi::Format::UNKNOWN;
             MipGenerationMode MipMode = MipGenerationMode::None;
         };
 
+        // For every material, the glTF image backing each texture slot (-1 when unused).
+        using MaterialImageIndices = std::array<int32_t, static_cast<size_t>(MaterialTextureSlot::Count)>;
+
         std::unordered_map<uint32_t, ImageProperties> imageProperties;
-        std::vector<MaterialImages> materialImages(model.materials_count);
+        std::vector<MaterialImageIndices> materialImages(model.materials_count);
+
         for (uint32_t i = 0; i < model.materials_count; i++)
         {
-            const auto& material = model.materials[i];
-            if (const auto texture = material.pbr_metallic_roughness.base_color_texture.index; texture >= 0)
+            const MaterialTextureIndices textureIndices = GetMaterialTextureIndices(model, model.materials[i]);
+            auto& images = materialImages[i];
+            images.fill(-1);
+
+            for (size_t slotIndex = 0; slotIndex < textureIndices.size(); slotIndex++)
             {
-                imageProperties[model.textures[texture].source] =
-                    ImageProperties{ .ImageFormat = nvrhi::Format::SRGBA8_UNORM, .MipMode = MipGenerationMode::ColorSRGB };
-                materialImages[i].Diffuse = model.textures[texture].source;
-            }
-            if (const auto texture = material.normal_texture.index; texture >= 0)
-            {
-                imageProperties[model.textures[texture].source] =
-                    ImageProperties{ .ImageFormat = nvrhi::Format::RGBA8_UNORM, .MipMode = MipGenerationMode::NormalMap };
-                materialImages[i].Normal = model.textures[texture].source;
-            }
-            if (const auto texture = material.pbr_metallic_roughness.metallic_roughness_texture.index; texture >= 0)
-            {
-                imageProperties[model.textures[texture].source] =
-                    ImageProperties{ .ImageFormat = nvrhi::Format::RGBA8_UNORM, .MipMode = MipGenerationMode::Linear };
-                materialImages[i].RoughMet = model.textures[texture].source;
-            }
-            if (const auto texture = material.occlusion_texture.index; texture >= 0)
-            {
-                imageProperties[model.textures[texture].source] =
-                    ImageProperties{ .ImageFormat = nvrhi::Format::RGBA8_UNORM, .MipMode = MipGenerationMode::Linear };
-                materialImages[i].AO = model.textures[texture].source;
-            }
-            if (const auto texture = material.emissive_texture.index; texture >= 0)
-            {
-                imageProperties[model.textures[texture].source] =
-                    ImageProperties{ .ImageFormat = nvrhi::Format::SRGBA8_UNORM, .MipMode = MipGenerationMode::ColorSRGB };
-                materialImages[i].Emissive = model.textures[texture].source;
+                const int32_t textureIndex = textureIndices.at(slotIndex);
+                if (textureIndex < 0)
+                    continue;
+
+                const auto slot = static_cast<MaterialTextureSlot>(slotIndex);
+                const auto imageIndex = static_cast<uint32_t>(model.textures[textureIndex].source);
+                images.at(slotIndex) = static_cast<int32_t>(imageIndex);
+
+                if (slot == MaterialTextureSlot::Normal)
+                    imageProperties[imageIndex] = { .ImageFormat = nvrhi::Format::RGBA8_UNORM, .MipMode = MipGenerationMode::NormalMap };
+                else if (IsColorTexture(slot))
+                    imageProperties[imageIndex] = { .ImageFormat = nvrhi::Format::SRGBA8_UNORM, .MipMode = MipGenerationMode::ColorSRGB };
+                else
+                    imageProperties[imageIndex] = { .ImageFormat = nvrhi::Format::RGBA8_UNORM, .MipMode = MipGenerationMode::Linear };
             }
         }
 
@@ -669,6 +685,10 @@ namespace Eppo
         for (size_t i = 0; i < m_Images.size(); i++)
         {
             const auto& image = model.images[i];
+
+            // Images only referenced by unsupported extensions (or not at all) are never sampled; skip loading them.
+            if (!imageProperties.contains(static_cast<uint32_t>(i)))
+                continue;
 
             if (image.image.data == nullptr)
             {
@@ -767,13 +787,8 @@ namespace Eppo
 
                         for (uint32_t i = 0; i < materials.size(); i++)
                         {
-                            const auto& material = materials[i];
-                            const auto& source = materialImages[i];
-                            material->DiffuseMap = GetHandle(source.Diffuse);
-                            material->NormalMap = GetHandle(source.Normal);
-                            material->RoughMetMap = GetHandle(source.RoughMet);
-                            material->AOMap = GetHandle(source.AO);
-                            material->EmissiveMap = GetHandle(source.Emissive);
+                            for (size_t slot = 0; slot < materialImages[i].size(); slot++)
+                                materials[i]->Textures.at(slot).Image = GetHandle(materialImages[i].at(slot));
                         }
 
                         for (const auto& image : images)

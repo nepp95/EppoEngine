@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Renderer/Framebuffer.h"
+#include "Renderer/PassInputs.h"
 #include "Renderer/Pipeline.h"
 
 #include <nvrhi/nvrhi.h>
@@ -20,9 +21,11 @@ namespace Eppo
         uint32_t Instances = 0;
         uint32_t Vertices = 0;
         uint32_t Indices = 0;
+        uint32_t Dispatches = 0;
 
         auto operator+=(const PassStatistics& other) -> PassStatistics&
         {
+            Dispatches += other.Dispatches;
             DrawCalls += other.DrawCalls;
             Meshes += other.Meshes;
             Submeshes += other.Submeshes;
@@ -76,6 +79,7 @@ namespace Eppo
         [[nodiscard]] auto GetStatistics() const -> const PassStatistics& { return m_Statistics; }
 
         auto SetInput(uint32_t set, uint32_t binding, const Ref<Image>& resource) -> void;
+        auto SetInput(uint32_t set, uint32_t binding, const Ref<Image>& resource, const nvrhi::TextureSubresourceSet& subresources) -> void;
         auto SetInput(uint32_t set, uint32_t binding, const Ref<Sampler>& resource) -> void;
         auto SetInput(uint32_t set, uint32_t binding, const Ref<StorageBuffer>& resource) -> void;
         auto SetInput(uint32_t set, uint32_t binding, const Ref<UniformBuffer>& resource) -> void;
@@ -83,28 +87,14 @@ namespace Eppo
         auto Invalidate() -> void;
         auto Bake() -> void;
 
-        [[nodiscard]] auto GetBindingSets() const -> const nvrhi::BindingSetVector& { return m_BindingSets; }
+        [[nodiscard]] auto GetBindingSets() const -> const nvrhi::BindingSetVector& { return m_Inputs.GetBindingSets(); }
 
     private:
-        auto SetInputInternal(uint32_t set, uint32_t binding, nvrhi::ResourceType type, const Ref<void>& resource) -> void;
         [[nodiscard]] auto IsValid() const -> bool;
 
     private:
         RenderPassSpecification m_Specification;
         PassStatistics m_Statistics;
-
-        struct BindingInput
-        {
-            uint32_t Binding = 0;
-            nvrhi::ResourceType Type = nvrhi::ResourceType::None;
-            Ref<void> Owner = nullptr;
-        };
-
-        std::unordered_map<uint32_t, std::vector<BindingInput>> m_Inputs;
-        std::unordered_map<uint32_t, nvrhi::BindingSetDesc> m_BakedBindingSetDescs;
-        bool m_Invalidated = true;
-
-        std::vector<nvrhi::BindingSetHandle> m_OwnedBindingSets;
-        nvrhi::BindingSetVector m_BindingSets;
+        PassInputs m_Inputs;
     };
 }

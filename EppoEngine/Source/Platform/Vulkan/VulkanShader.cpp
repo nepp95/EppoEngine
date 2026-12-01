@@ -80,7 +80,7 @@ namespace Eppo
     {
         const spirv_cross::Compiler compiler(reinterpret_cast<uint32_t*>(m_ShaderBytes.at(type).data()), m_ShaderBytes.at(type).size() / 4);
         const spirv_cross::ShaderResources resources = compiler.get_shader_resources();
-        constexpr nvrhi::VulkanBindingOffsets vulkanOffsets{};
+        static constexpr nvrhi::VulkanBindingOffsets vulkanOffsets{};
 
         Log::Info("Stage: {}", nvrhi::utils::ShaderStageToString(type));
 
@@ -131,164 +131,115 @@ namespace Eppo
             m_HasPushConstants = true;
         }
 
-        if (!resources.uniform_buffers.empty())
+        const auto addResource = [this, &compiler, type](const spirv_cross::Resource& resource, nvrhi::ResourceType resourceType) -> void
         {
-            Log::Info("Found {} uniform_buffers", resources.uniform_buffers.size());
+            const uint32_t set = compiler.get_decoration(resource.id, spv::DecorationDescriptorSet);
+            uint32_t binding = compiler.get_decoration(resource.id, spv::DecorationBinding);
 
-            for (const auto& resource : resources.uniform_buffers)
+            // Sets 1 and 2 are the global bindless heaps. DXC emits one variable per resource type a shader pulls
+            // from ResourceDescriptorHeap (textures, storage images, buffers), all aliasing binding 0, so each heap
+            // is recorded once under its canonical type; Shader::CreateBindingLayout swaps in the shared layouts.
+            if (set == 1 || set == 2)
             {
-                const uint32_t set = compiler.get_decoration(resource.id, spv::DecorationDescriptorSet);
-                const uint32_t binding = compiler.get_decoration(resource.id, spv::DecorationBinding) - vulkanOffsets.constantBuffer;
-
-                bool bindingExists = false;
-                if (m_ShaderResources.contains(set))
+                auto& heapResources = m_ShaderResources[set];
+                if (heapResources.empty())
                 {
-                    for (auto& setResource : m_ShaderResources.at(set))
-                    {
-                        if (resource.name == setResource.Name && binding == setResource.Binding)
-                        {
-                            setResource.Stage = (setResource.Stage | type);
-                            bindingExists = true;
-                            break;
+                    heapResources.push_back(
+                        ShaderResourceBinding{
+                            .Name = resource.name,
+                            .Binding = 0,
+                            .Stage = type,
+                            .Type = set == 1 ? nvrhi::ResourceType::Texture_SRV : nvrhi::ResourceType::Sampler,
                         }
+                    );
+                }
+                else
+                {
+                    heapResources.front().Stage = heapResources.front().Stage | type;
+                }
+
+                return;
+            }
+
+            // DXC shifts each HLSL register class into its own binding range (see Shader::Compile). Read-write
+            // structured buffers land in the UAV range, which is how they are told apart from read-only ones.
+            if (resourceType == nvrhi::ResourceType::StructuredBuffer_SRV && binding >= vulkanOffsets.unorderedAccess)
+                resourceType = nvrhi::ResourceType::StructuredBuffer_UAV;
+
+            // Texel buffers (Buffer<T> / RWBuffer<T>) are reflected alongside images; give them their buffer types.
+            const auto& spirvType = compiler.get_type(resource.type_id);
+            if (spirvType.basetype == spirv_cross::SPIRType::Image && spirvType.image.dim == spv::DimBuffer)
+            {
+                if (resourceType == nvrhi::ResourceType::Texture_UAV)
+                    resourceType = nvrhi::ResourceType::TypedBuffer_UAV;
+                else if (resourceType == nvrhi::ResourceType::Texture_SRV)
+                    resourceType = nvrhi::ResourceType::TypedBuffer_SRV;
+            }
+
+            switch (resourceType)
+            {
+                case nvrhi::ResourceType::ConstantBuffer:
+                    binding -= vulkanOffsets.constantBuffer;
+                    break;
+                case nvrhi::ResourceType::Sampler:
+                    binding -= vulkanOffsets.sampler;
+                    break;
+                case nvrhi::ResourceType::Texture_UAV:
+                case nvrhi::ResourceType::TypedBuffer_UAV:
+                case nvrhi::ResourceType::StructuredBuffer_UAV:
+                    binding -= vulkanOffsets.unorderedAccess;
+                    break;
+                default:
+                    binding -= vulkanOffsets.shaderResource;
+                    break;
+            }
+
+            const uint32_t arraySize = spirvType.array.empty() ? 1 : spirvType.array[0];
+
+            if (m_ShaderResources.contains(set))
+            {
+                for (auto& setResource : m_ShaderResources.at(set))
+                {
+                    if (resource.name == setResource.Name && binding == setResource.Binding)
+                    {
+                        setResource.Stage = (setResource.Stage | type);
+                        return;
                     }
                 }
-
-                if (!bindingExists)
-                {
-                    ShaderResourceBinding& shaderResource = m_ShaderResources[set].emplace_back();
-                    shaderResource.Name = resource.name;
-                    shaderResource.Binding = binding;
-                    shaderResource.Stage = type;
-                    shaderResource.Type = nvrhi::ResourceType::ConstantBuffer;
-
-                    Log::Info("\t\tName: {}", shaderResource.Name);
-                    Log::Info("\t\tBinding: {} (set: {})", shaderResource.Binding, set);
-                    Log::Info("\t\tType: {}", nvrhi::utils::ResourceTypeToString(shaderResource.Type));
-                }
             }
-        }
 
-        if (!resources.separate_images.empty())
+            ShaderResourceBinding& shaderResource = m_ShaderResources[set].emplace_back();
+            shaderResource.Name = resource.name;
+            shaderResource.Binding = binding;
+            shaderResource.ArraySize = arraySize;
+            shaderResource.Stage = type;
+            shaderResource.Type = resourceType;
+
+            Log::Info("\t\tName: {}", shaderResource.Name);
+            Log::Info("\t\tBinding: {} (set: {})", shaderResource.Binding, set);
+            Log::Info("\t\tType: {}", nvrhi::utils::ResourceTypeToString(shaderResource.Type));
+        };
+
+        const auto addResources = [&addResource](
+                                      const spirv_cross::SmallVector<spirv_cross::Resource>& list, const std::string_view label,
+                                      const nvrhi::ResourceType resourceType
+                                  ) -> void
         {
-            Log::Info("Found {} separate_images", resources.separate_images.size());
+            if (list.empty())
+                return;
 
-            for (const auto& resource : resources.separate_images)
-            {
-                const uint32_t set = compiler.get_decoration(resource.id, spv::DecorationDescriptorSet);
-                const uint32_t binding = compiler.get_decoration(resource.id, spv::DecorationBinding) - vulkanOffsets.shaderResource;
+            Log::Info("Found {} {}", list.size(), label);
 
-                auto& spirvType = compiler.get_type(resource.type_id);
-                uint32_t arraySize = 1;
-                if (!spirvType.array.empty())
-                    arraySize = spirvType.array[0];
+            for (const auto& resource : list)
+                addResource(resource, resourceType);
+        };
 
-                bool bindingExists = false;
-                if (m_ShaderResources.contains(set))
-                {
-                    for (auto& setResource : m_ShaderResources.at(set))
-                    {
-                        if (resource.name == setResource.Name && binding == setResource.Binding)
-                        {
-                            setResource.Stage = (setResource.Stage | type);
-                            bindingExists = true;
-                            break;
-                        }
-                    }
-                }
+        addResources(resources.uniform_buffers, "uniform_buffers", nvrhi::ResourceType::ConstantBuffer);
+        addResources(resources.separate_images, "separate_images", nvrhi::ResourceType::Texture_SRV);
+        addResources(resources.separate_samplers, "separate_samplers", nvrhi::ResourceType::Sampler);
+        addResources(resources.storage_buffers, "storage_buffers", nvrhi::ResourceType::StructuredBuffer_SRV);
+        addResources(resources.storage_images, "storage_images", nvrhi::ResourceType::Texture_UAV);
 
-                if (!bindingExists)
-                {
-                    ShaderResourceBinding& shaderResource = m_ShaderResources[set].emplace_back();
-                    shaderResource.Name = resource.name;
-                    shaderResource.Binding = binding;
-                    shaderResource.ArraySize = arraySize;
-                    shaderResource.Stage = type;
-                    shaderResource.Type = nvrhi::ResourceType::Texture_SRV;
-
-                    Log::Info("\t\tName: {}", shaderResource.Name);
-                    Log::Info("\t\tBinding: {} (set: {})", shaderResource.Binding, set);
-                    Log::Info("\t\tType: {}", nvrhi::utils::ResourceTypeToString(shaderResource.Type));
-                }
-            }
-        }
-
-        if (!resources.separate_samplers.empty())
-        {
-            Log::Info("Found {} separate_samplers", resources.separate_samplers.size());
-
-            for (const auto& resource : resources.separate_samplers)
-            {
-                const uint32_t set = compiler.get_decoration(resource.id, spv::DecorationDescriptorSet);
-                const uint32_t binding = compiler.get_decoration(resource.id, spv::DecorationBinding) - vulkanOffsets.sampler;
-
-                bool bindingExists = false;
-                if (m_ShaderResources.contains(set))
-                {
-                    for (auto& setResource : m_ShaderResources.at(set))
-                    {
-                        if (resource.name == setResource.Name && binding == setResource.Binding)
-                        {
-                            setResource.Stage = (setResource.Stage | type);
-                            bindingExists = true;
-                            break;
-                        }
-                    }
-                }
-
-                if (!bindingExists)
-                {
-                    ShaderResourceBinding& shaderResource = m_ShaderResources[set].emplace_back();
-                    shaderResource.Name = resource.name;
-                    shaderResource.Binding = binding;
-                    shaderResource.Stage = type;
-                    shaderResource.Type = nvrhi::ResourceType::Sampler;
-
-                    Log::Info("\t\tName: {}", shaderResource.Name);
-                    Log::Info("\t\tBinding: {} (set: {})", shaderResource.Binding, set);
-                    Log::Info("\t\tType: {}", nvrhi::utils::ResourceTypeToString(shaderResource.Type));
-                }
-            }
-        }
-
-        if (!resources.storage_buffers.empty())
-        {
-            Log::Info("Found {} storage_buffers", resources.storage_buffers.size());
-
-            for (const auto& resource : resources.storage_buffers)
-            {
-                const uint32_t set = compiler.get_decoration(resource.id, spv::DecorationDescriptorSet);
-                const uint32_t binding = compiler.get_decoration(resource.id, spv::DecorationBinding) - vulkanOffsets.shaderResource;
-
-                bool bindingExists = false;
-                if (m_ShaderResources.contains(set))
-                {
-                    for (auto& setResource : m_ShaderResources.at(set))
-                    {
-                        if (resource.name == setResource.Name && binding == setResource.Binding)
-                        {
-                            setResource.Stage = (setResource.Stage | type);
-                            bindingExists = true;
-                            break;
-                        }
-                    }
-                }
-
-                if (!bindingExists)
-                {
-                    ShaderResourceBinding& shaderResource = m_ShaderResources[set].emplace_back();
-                    shaderResource.Name = resource.name;
-                    shaderResource.Binding = binding;
-                    shaderResource.Stage = type;
-                    shaderResource.Type = nvrhi::ResourceType::StructuredBuffer_SRV;
-
-                    Log::Info("\t\tName: {}", shaderResource.Name);
-                    Log::Info("\t\tBinding: {} (set: {})", shaderResource.Binding, set);
-                    Log::Info("\t\tType: {}", nvrhi::utils::ResourceTypeToString(shaderResource.Type));
-                }
-            }
-        }
         Log::Trace("Found {} sampled_images", resources.sampled_images.size());
-        Log::Trace("Found {} storage_images", resources.storage_images.size());
     }
 }
