@@ -17,10 +17,27 @@ namespace Eppo
     class PhysicsWorld;
     class SceneSerializer;
 
+    // Earth-like atmosphere for the physical sky. Scales are relative to Earth's clear-day values.
+    struct AtmosphereSettings
+    {
+        float RayleighScale = 1.0f; // air: the blue of the sky and the red of sunsets
+        float MieScale = 1.0f; // aerosols: haze and the glow around the sun; raise for a hazy or polluted sky
+        float MieAnisotropy = 0.8f; // how strongly aerosols scatter forward, towards the sun
+        float OzoneScale = 1.0f; // ozone absorption, which keeps the twilight sky blue
+        glm::vec3 GroundAlbedo = glm::vec3(0.3f);
+
+        auto operator==(const AtmosphereSettings&) const -> bool = default;
+    };
+
     // Sky and image based lighting. Sky colors and skybox texels are relative radiance; Intensity converts them to
     // luminance, so the sky lights the scene in the same photometric units as the lights do.
     struct EnvironmentSettings
     {
+        // Simulates the sky from the directional light and Atmosphere instead of using the skybox or gradient below.
+        // The directional light's intensity is then the sunlight outside the atmosphere (about 120,000 lux); the
+        // atmosphere attenuates and tints it on the way down, and Intensity is not used.
+        bool PhysicalSky = false;
+        AtmosphereSettings Atmosphere;
         AssetHandle SkyboxHandle = 0; // equirectangular HDR image; without one the gradient below is used
         glm::vec3 ZenithColor = { 0.35f, 0.45f, 0.55f };
         glm::vec3 HorizonColor = { 0.65f, 0.66f, 0.67f };
@@ -125,6 +142,18 @@ namespace Eppo
         ReflectionQuality Quality = ReflectionQuality::High;
     };
 
+    // Height fog lit by the sun (with shadows), point lights and the sky, integrated in a camera-aligned volume.
+    struct VolumetricFogSettings
+    {
+        bool Enabled = false;
+        float Density = 0.02f; // extinction per meter at BaseHeight; 0.02 gives roughly 150 m of visibility
+        float HeightFalloff = 0.2f; // per meter above BaseHeight; 0 for uniform fog
+        float BaseHeight = 0.0f; // meters
+        glm::vec3 Albedo = glm::vec3(1.0f); // scattering over extinction; 1 for water droplets
+        float Anisotropy = 0.6f; // Henyey-Greenstein g: positive scatters towards the light, giving sun shafts
+        float MaxDistance = 100.0f; // meters from the camera the volume covers
+    };
+
     class Scene : public Asset, public std::enable_shared_from_this<Scene>
     {
     public:
@@ -208,6 +237,8 @@ namespace Eppo
         [[nodiscard]] auto GetAntiAliasingSettings() const -> const AntiAliasingSettings& { return m_AntiAliasingSettings; }
         [[nodiscard]] auto GetReflectionSettings() -> ReflectionSettings& { return m_ReflectionSettings; }
         [[nodiscard]] auto GetReflectionSettings() const -> const ReflectionSettings& { return m_ReflectionSettings; }
+        [[nodiscard]] auto GetVolumetricFogSettings() -> VolumetricFogSettings& { return m_VolumetricFogSettings; }
+        [[nodiscard]] auto GetVolumetricFogSettings() const -> const VolumetricFogSettings& { return m_VolumetricFogSettings; }
 
         // Null outside runtime (between OnRuntimeStop and the next OnRuntimeStart).
         [[nodiscard]] auto GetPhysicsWorld() const -> Ref<PhysicsWorld> { return m_PhysicsWorld; }
@@ -235,6 +266,7 @@ namespace Eppo
         ShadowSettings m_ShadowSettings;
         AntiAliasingSettings m_AntiAliasingSettings;
         ReflectionSettings m_ReflectionSettings;
+        VolumetricFogSettings m_VolumetricFogSettings;
 
         std::vector<std::string> m_ColliderlessRigidBodies;
         std::vector<UUID> m_EntitiesToDestroy;

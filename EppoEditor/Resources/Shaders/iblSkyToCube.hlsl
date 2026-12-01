@@ -1,12 +1,15 @@
+#include "Includes/atmosphere.hlsli"
 #include "Includes/common.hlsli"
 #include "Includes/ibl_cube.hlsli"
 #include "Includes/platform.hlsli"
 
-// Renders the scene's sky into the environment cube: either an equirectangular HDR skybox or, without one, the
-// procedural zenith/horizon/ground gradient. Every lighting and sky pass then reads the same cube.
+// Renders the scene's sky into the environment cube: an equirectangular HDR skybox, the procedural
+// zenith/horizon/ground gradient, or the physical atmosphere (relative luminance, without the sun disk, which the
+// directional light stands in for). Every lighting pass then reads the same cube.
 
 static const uint SKY_SOURCE_EQUIRECTANGULAR = 0;
 static const uint SKY_SOURCE_GRADIENT = 1;
+static const uint SKY_SOURCE_PHYSICAL = 2;
 
 struct PushConstants
 {
@@ -20,6 +23,8 @@ struct PushConstants
 };
 PUSH_CONSTANTS
 ConstantBuffer<PushConstants> uPC : register(b0, space0);
+
+ConstantBuffer<AtmosphereData> uAtmosphere : register(b2, space0);
 
 CubeFaceVaryings VSMain(const uint vertexID : SV_VertexID, const uint instanceID : SV_InstanceID)
 {
@@ -41,6 +46,9 @@ float4 PSMain(const CubeFaceVaryings input) : SV_Target
 
     if (uPC.Source == SKY_SOURCE_GRADIENT)
         return float4(GradientSky(direction), 1.0);
+
+    if (uPC.Source == SKY_SOURCE_PHYSICAL)
+        return float4(SampleSkyLuminance(uAtmosphere, direction), 1.0);
 
     Texture2D equirect = ResourceDescriptorHeap[uPC.EquirectIndex];
     SamplerState equirectSampler = SamplerDescriptorHeap[uPC.SamplerIndex];

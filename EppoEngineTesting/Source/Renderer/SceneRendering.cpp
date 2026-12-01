@@ -723,6 +723,173 @@ TEST(Renderer, TemporalAntiAliasing_JitterStaysInsidePixelAndCentersOverCycle)
     EXPECT_EQ(TemporalAntiAliasingRenderer::GetJitter(3, width, height), TemporalAntiAliasingRenderer::GetJitter(11, width, height));
 }
 
+// Sunlight through the atmosphere: almost all of it arrives with the sun overhead, much less and reddened near the
+// horizon (blue scatters away first), none once the sun has set.
+TEST(Renderer, Atmosphere_SunTransmittanceReddensTowardsHorizon)
+{
+    const auto atmosphere = AtmosphereRenderer::BuildAtmosphere(AtmosphereSettings{});
+    const float groundHeight = atmosphere.BottomRadius + 0.001f;
+
+    const glm::vec3 zenith = AtmosphereRenderer::ComputeTransmittance(atmosphere, groundHeight, glm::vec3(0.0f, 1.0f, 0.0f));
+
+    const glm::vec3 lowSun = AtmosphereRenderer::ComputeTransmittance(
+        atmosphere, groundHeight, glm::normalize(glm::vec3(0.0f, glm::sin(glm::radians(3.0f)), glm::cos(glm::radians(3.0f))))
+    );
+
+    const glm::vec3 belowHorizon =
+        AtmosphereRenderer::ComputeTransmittance(atmosphere, groundHeight, glm::normalize(glm::vec3(0.0f, -0.05f, 1.0f)));
+
+    // Clear-sky optical depth at the zenith: ~0.1 in red, ~0.35 in blue (Rayleigh + aerosols + ozone).
+    EXPECT_GT(zenith.r, 0.85f);
+    EXPECT_GT(zenith.b, 0.6f);
+    EXPECT_GT(zenith.r, zenith.b);
+
+    EXPECT_LT(lowSun.g, zenith.g * 0.6f);
+    EXPECT_GT(lowSun.r, lowSun.b * 3.0f);
+
+    EXPECT_EQ(glm::vec3(0.0f), belowHorizon);
+
+    // More haze makes the sky more opaque.
+    const auto hazy = AtmosphereRenderer::BuildAtmosphere(AtmosphereSettings{ .MieScale = 5.0f });
+    EXPECT_LT(AtmosphereRenderer::ComputeTransmittance(hazy, groundHeight, glm::vec3(0.0f, 1.0f, 0.0f)).g, zenith.g);
+}
+
+namespace
+{
+    // Renders a scene with a physical sky lit by a sun at `sunElevation` degrees (travelling towards +z, so the sun
+    // sits towards -z), seen by `camera`.
+    auto RenderPhysicalSky(Testing::TestContext& ctx, const float sunElevation, EditorCamera& camera, const uint32_t size) -> Rgba8Readback
+    {
+        const Ref<Scene> scene = ctx.GetScene();
+        UseCalibratedCamera(scene);
+        scene->GetEnvironmentSettings().PhysicalSky = true;
+        scene->GetBloomSettings().Intensity = 0.0f;
+
+        // One sun per scene: reuse it when the scene was rendered before.
+        Entity sun = scene->FindEntityByName("Sun");
+        if (!sun)
+        {
+            sun = scene->CreateEntity("Sun");
+            sun.AddComponent<DirectionalLightComponent>().Intensity = 120000.0f;
+        }
+
+        sun.GetComponent<TransformComponent>().Rotation = { glm::radians(sunElevation - 90.0f), 0.0f, 0.0f };
+
+        const Ref<SceneRenderer> sceneRenderer =
+            CreateRef<SceneRenderer>(scene, SceneRendererSpecification{ .Width = size, .Height = size });
+        camera.SetViewportSize(size, size);
+
+        ctx.AdvanceFrames(
+            3,
+            [&](float)
+            {
+                scene->OnRenderEditor(sceneRenderer, camera);
+            }
+        );
+
+        return ReadRgba8(sceneRenderer->GetFinalImage());
+    }
+}
+
+// The simulated sky must be blue overhead at midday and glow orange around a setting sun.
+TEST(Renderer, SceneRenderer_PhysicalSkyIsBlueAtZenithAndOrangeAtSunset)
+{
+    Testing::TestContext ctx;
+    if (!ctx.IsAvailable())
+        return;
+
+    PrimitiveProjectFixture project;
+    constexpr uint32_t size = 64u;
+
+    EditorCamera up(glm::vec3(0.0f, 1.0f, 0.0f), 89.0f, -90.0f);
+    const Rgba8Readback noon = RenderPhysicalSky(ctx, 60.0f, up, size);
+    const glm::vec3 zenith = ReadPixel(noon, { static_cast<int32_t>(size / 2), static_cast<int32_t>(size / 2) });
+
+    // Looking towards the sun along the horizon, beside the sun disk.
+    EditorCamera horizon(glm::vec3(0.0f, 1.0f, 0.0f), 4.0f, -90.0f);
+    const Rgba8Readback sunset = RenderPhysicalSky(ctx, 3.0f, horizon, size);
+    const glm::vec3 glow = ReadPixel(sunset, { static_cast<int32_t>(size * 3 / 4), static_cast<int32_t>(size / 2) });
+
+    EXPECT_GT(zenith.b, zenith.r + 0.1f);
+    EXPECT_GT(zenith.b, zenith.g);
+    EXPECT_GT(glow.r, glow.b + 0.1f);
+}
+
+// Fog hides distant surfaces behind scattered light far more than near ones: a dark panel 30 m away must brighten a
+// lot when fog is switched on, one 2 m away only a little.
+TEST(Renderer, SceneRenderer_VolumetricFogThickensWithDistance)
+{
+    Testing::TestContext ctx;
+    if (!ctx.IsAvailable())
+        return;
+
+    PrimitiveProjectFixture project;
+    const Ref<Scene> scene = ctx.GetScene();
+    UseCalibratedCamera(scene);
+    auto& environment = scene->GetEnvironmentSettings();
+    environment.ZenithColor = glm::vec3(1.0f);
+    environment.HorizonColor = glm::vec3(1.0f);
+    environment.GroundColor = glm::vec3(1.0f);
+    environment.Intensity = 0.5f * s_LightScale;
+    scene->GetBloomSettings().Intensity = 0.0f;
+    scene->GetAmbientOcclusionSettings().Enabled = false;
+
+    const auto& assetManager = Project::GetActive()->GetAssetManager();
+    const Ref<Mesh> panelMesh = assetManager->GetOrLoadAsset<Mesh>(static_cast<uint64_t>(MeshPrimitiveType::Cube));
+    EP_REQUIRE(panelMesh != nullptr);
+    panelMesh->GetMaterial(0)->BaseColor = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+    panelMesh->GetMaterial(0)->Roughness = 1.0f;
+
+    // Both panels cover the same angle on screen: left near, right far.
+    Entity nearPanel = scene->CreateEntity("Near");
+    nearPanel.AddComponent<MeshComponent>().MeshHandle = static_cast<uint64_t>(MeshPrimitiveType::Cube);
+    nearPanel.GetComponent<TransformComponent>().Translation = { -0.5f, 0.0f, -2.0f };
+    nearPanel.GetComponent<TransformComponent>().Scale = { 0.4f, 0.4f, 0.01f };
+
+    Entity farPanel = scene->CreateEntity("Far");
+    farPanel.AddComponent<MeshComponent>().MeshHandle = static_cast<uint64_t>(MeshPrimitiveType::Cube);
+    farPanel.GetComponent<TransformComponent>().Translation = { 7.5f, 0.0f, -30.0f };
+    farPanel.GetComponent<TransformComponent>().Scale = { 6.0f, 6.0f, 0.15f };
+
+    constexpr uint32_t size = 96u;
+    EditorCamera camera(glm::vec3(0.0f), 0.0f, -90.0f);
+    camera.SetViewportSize(size, size);
+
+    const auto render = [&](const bool fog) -> Rgba8Readback
+    {
+        auto& settings = scene->GetVolumetricFogSettings();
+        settings.Enabled = fog;
+        settings.Density = 0.05f;
+        settings.HeightFalloff = 0.0f;
+        settings.MaxDistance = 60.0f;
+
+        const Ref<SceneRenderer> sceneRenderer =
+            CreateRef<SceneRenderer>(scene, SceneRendererSpecification{ .Width = size, .Height = size });
+
+        ctx.AdvanceFrames(
+            4,
+            [&](float)
+            {
+                scene->OnRenderEditor(sceneRenderer, camera);
+            }
+        );
+
+        return ReadRgba8(sceneRenderer->GetFinalImage());
+    };
+
+    const Rgba8Readback clear = render(false);
+    const Rgba8Readback foggy = render(true);
+
+    const glm::ivec2 nearPixel = ProjectToPixel(camera, glm::vec3(-0.5f, 0.0f, -2.0f), size, size);
+    const glm::ivec2 farPixel = ProjectToPixel(camera, glm::vec3(7.5f, 0.0f, -30.0f), size, size);
+    const float nearChange = AverageLuminance(foggy, nearPixel, 1) - AverageLuminance(clear, nearPixel, 1);
+    const float farChange = AverageLuminance(foggy, farPixel, 1) - AverageLuminance(clear, farPixel, 1);
+
+    EXPECT_GT(farChange, 0.2f);
+    EXPECT_GT(nearChange, 0.0f);
+    EXPECT_GT(farChange, nearChange * 3.0f);
+}
+
 // A flat panel facing the camera, rotated so its edges are slanted, in front of a white sky. Without anti-aliasing
 // every pixel is either panel or sky; temporal anti-aliasing accumulates jittered frames into partial coverage along
 // the edges.

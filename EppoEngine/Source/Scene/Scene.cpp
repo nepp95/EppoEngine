@@ -792,6 +792,7 @@ namespace Eppo
         newScene->m_ShadowSettings = scene->m_ShadowSettings;
         newScene->m_AntiAliasingSettings = scene->m_AntiAliasingSettings;
         newScene->m_ReflectionSettings = scene->m_ReflectionSettings;
+        newScene->m_VolumetricFogSettings = scene->m_VolumetricFogSettings;
 
         return newScene;
     }

@@ -190,6 +190,12 @@ namespace Eppo
         data["Scene"]["Environment"]["GroundColor"] = env.GroundColor;
         data["Scene"]["Environment"]["Intensity"] = env.Intensity;
         data["Scene"]["Environment"]["ClampSkyboxSun"] = env.ClampSkyboxSun;
+        data["Scene"]["Environment"]["PhysicalSky"] = env.PhysicalSky;
+        data["Scene"]["Environment"]["Atmosphere"]["RayleighScale"] = env.Atmosphere.RayleighScale;
+        data["Scene"]["Environment"]["Atmosphere"]["MieScale"] = env.Atmosphere.MieScale;
+        data["Scene"]["Environment"]["Atmosphere"]["MieAnisotropy"] = env.Atmosphere.MieAnisotropy;
+        data["Scene"]["Environment"]["Atmosphere"]["OzoneScale"] = env.Atmosphere.OzoneScale;
+        data["Scene"]["Environment"]["Atmosphere"]["GroundAlbedo"] = env.Atmosphere.GroundAlbedo;
 
         const auto& exposure = m_SceneContext->GetExposureSettings();
         data["Scene"]["Exposure"]["Mode"] = ExposureModeToString(exposure.Mode);
@@ -217,6 +223,15 @@ namespace Eppo
         const auto& shadows = m_SceneContext->GetShadowSettings();
         data["Scene"]["Shadows"]["ContactShadows"] = shadows.ContactShadows;
         data["Scene"]["Shadows"]["ContactShadowLength"] = shadows.ContactShadowLength;
+
+        const auto& fog = m_SceneContext->GetVolumetricFogSettings();
+        data["Scene"]["VolumetricFog"]["Enabled"] = fog.Enabled;
+        data["Scene"]["VolumetricFog"]["Density"] = fog.Density;
+        data["Scene"]["VolumetricFog"]["HeightFalloff"] = fog.HeightFalloff;
+        data["Scene"]["VolumetricFog"]["BaseHeight"] = fog.BaseHeight;
+        data["Scene"]["VolumetricFog"]["Albedo"] = fog.Albedo;
+        data["Scene"]["VolumetricFog"]["Anisotropy"] = fog.Anisotropy;
+        data["Scene"]["VolumetricFog"]["MaxDistance"] = fog.MaxDistance;
 
         data["Scene"]["AntiAliasing"]["Mode"] = static_cast<uint32_t>(m_SceneContext->GetAntiAliasingSettings().Mode);
 
@@ -312,6 +327,18 @@ namespace Eppo
             env.GroundColor = envJson.value("GroundColor", env.GroundColor);
             env.Intensity = envJson.value("Intensity", env.Intensity);
             env.ClampSkyboxSun = envJson.value("ClampSkyboxSun", env.ClampSkyboxSun);
+            env.PhysicalSky = envJson.value("PhysicalSky", env.PhysicalSky);
+
+            if (envJson.contains("Atmosphere"))
+            {
+                const auto& atmosphereJson = envJson["Atmosphere"];
+                auto& atmosphere = env.Atmosphere;
+                atmosphere.RayleighScale = atmosphereJson.value("RayleighScale", atmosphere.RayleighScale);
+                atmosphere.MieScale = atmosphereJson.value("MieScale", atmosphere.MieScale);
+                atmosphere.MieAnisotropy = atmosphereJson.value("MieAnisotropy", atmosphere.MieAnisotropy);
+                atmosphere.OzoneScale = atmosphereJson.value("OzoneScale", atmosphere.OzoneScale);
+                atmosphere.GroundAlbedo = atmosphereJson.value("GroundAlbedo", atmosphere.GroundAlbedo);
+            }
         }
 
         if (data["Scene"].contains("Exposure"))
@@ -386,6 +413,20 @@ namespace Eppo
 
             shadows.ContactShadows = shadowJson.value("ContactShadows", shadows.ContactShadows);
             shadows.ContactShadowLength = shadowJson.value("ContactShadowLength", shadows.ContactShadowLength);
+        }
+
+        if (data["Scene"].contains("VolumetricFog"))
+        {
+            const auto& fogJson = data["Scene"]["VolumetricFog"];
+            auto& fog = m_SceneContext->GetVolumetricFogSettings();
+
+            fog.Enabled = fogJson.value("Enabled", fog.Enabled);
+            fog.Density = fogJson.value("Density", fog.Density);
+            fog.HeightFalloff = fogJson.value("HeightFalloff", fog.HeightFalloff);
+            fog.BaseHeight = fogJson.value("BaseHeight", fog.BaseHeight);
+            fog.Albedo = fogJson.value("Albedo", fog.Albedo);
+            fog.Anisotropy = fogJson.value("Anisotropy", fog.Anisotropy);
+            fog.MaxDistance = fogJson.value("MaxDistance", fog.MaxDistance);
         }
 
         if (data["Scene"].contains("AntiAliasing"))
