@@ -1,10 +1,19 @@
 {
     "Scene": {
+        "AmbientOcclusion": {
+            "Enabled": true,
+            "Falloff": 0.6000000238418579,
+            "Intensity": 1.0,
+            "Power": 1.5,
+            "Quality": 2,
+            "Radius": 0.5
+        },
+        "AntiAliasing": {
+            "Mode": 1
+        },
         "Bloom": {
-            "Intensity": 0.35,
-            "Knee": 0.25,
-            "Radius": 1.0,
-            "Threshold": 1.0
+            "Intensity": 0.03999999910593033,
+            "Radius": 1.0
         },
         "Entities": [
             {
@@ -17,8 +26,8 @@
                         0.45601436495780945,
                         0.11401355266571045
                     ],
-                    "Intensity": 1.0,
-                    "Range": 8.0
+                    "Intensity": 1000.0,
+                    "Range": 10.0
                 },
                 "RelationshipComponent": {
                     "Children": [],
@@ -55,8 +64,8 @@
                         0.45601436495780945,
                         0.11401355266571045
                     ],
-                    "Intensity": 1.0,
-                    "Range": 8.0
+                    "Intensity": 1000.0,
+                    "Range": 10.0
                 },
                 "RelationshipComponent": {
                     "Children": [],
@@ -93,8 +102,8 @@
                         0.45601436495780945,
                         0.11401355266571045
                     ],
-                    "Intensity": 1.0,
-                    "Range": 8.0
+                    "Intensity": 1000.0,
+                    "Range": 10.0
                 },
                 "RelationshipComponent": {
                     "Children": [],
@@ -131,8 +140,8 @@
                         0.45601436495780945,
                         0.11401355266571045
                     ],
-                    "Intensity": 1.0,
-                    "Range": 8.0
+                    "Intensity": 1000.0,
+                    "Range": 10.0
                 },
                 "RelationshipComponent": {
                     "Children": [],
@@ -201,8 +210,8 @@
                         0.45601436495780945,
                         0.11401355266571045
                     ],
-                    "Intensity": 1.0,
-                    "Range": 8.0
+                    "Intensity": 1000.0,
+                    "Range": 10.0
                 },
                 "RelationshipComponent": {
                     "Children": [],
@@ -239,8 +248,8 @@
                         0.45601436495780945,
                         0.11401355266571045
                     ],
-                    "Intensity": 1.0,
-                    "Range": 8.0
+                    "Intensity": 1000.0,
+                    "Range": 10.0
                 },
                 "RelationshipComponent": {
                     "Children": [],
@@ -277,8 +286,8 @@
                         0.45601436495780945,
                         0.11401355266571045
                     ],
-                    "Intensity": 1.0,
-                    "Range": 8.0
+                    "Intensity": 1000.0,
+                    "Range": 10.0
                 },
                 "RelationshipComponent": {
                     "Children": [],
@@ -315,8 +324,8 @@
                         0.45601436495780945,
                         0.11401355266571045
                     ],
-                    "Intensity": 1.0,
-                    "Range": 8.0
+                    "Intensity": 1000.0,
+                    "Range": 10.0
                 },
                 "RelationshipComponent": {
                     "Children": [],
@@ -353,8 +362,8 @@
                         0.45601436495780945,
                         0.11401355266571045
                     ],
-                    "Intensity": 1.0,
-                    "Range": 8.0
+                    "Intensity": 1000.0,
+                    "Range": 10.0
                 },
                 "RelationshipComponent": {
                     "Children": [],
@@ -391,8 +400,8 @@
                         0.45601436495780945,
                         0.11401355266571045
                     ],
-                    "Intensity": 1.0,
-                    "Range": 8.0
+                    "Intensity": 1000.0,
+                    "Range": 10.0
                 },
                 "RelationshipComponent": {
                     "Children": [],
@@ -429,8 +438,8 @@
                         0.45601436495780945,
                         0.11401355266571045
                     ],
-                    "Intensity": 1.0,
-                    "Range": 8.0
+                    "Intensity": 1000.0,
+                    "Range": 10.0
                 },
                 "RelationshipComponent": {
                     "Children": [],
@@ -467,8 +476,8 @@
                         0.45601436495780945,
                         0.11401355266571045
                     ],
-                    "Intensity": 1.0,
-                    "Range": 8.0
+                    "Intensity": 1000.0,
+                    "Range": 10.0
                 },
                 "RelationshipComponent": {
                     "Children": [],
@@ -505,8 +514,8 @@
                         0.45601436495780945,
                         0.11401355266571045
                     ],
-                    "Intensity": 1.0,
-                    "Range": 8.0
+                    "Intensity": 1000.0,
+                    "Range": 10.0
                 },
                 "RelationshipComponent": {
                     "Children": [],
@@ -543,8 +552,8 @@
                         0.45601436495780945,
                         0.11401355266571045
                     ],
-                    "Intensity": 1.0,
-                    "Range": 8.0
+                    "Intensity": 1000.0,
+                    "Range": 10.0
                 },
                 "RelationshipComponent": {
                     "Children": [],
@@ -581,8 +590,8 @@
                         0.45601436495780945,
                         0.11401355266571045
                     ],
-                    "Intensity": 1.0,
-                    "Range": 8.0
+                    "Intensity": 1000.0,
+                    "Range": 10.0
                 },
                 "RelationshipComponent": {
                     "Children": [],
@@ -619,8 +628,8 @@
                         0.45601436495780945,
                         0.11401355266571045
                     ],
-                    "Intensity": 1.0,
-                    "Range": 8.0
+                    "Intensity": 1000.0,
+                    "Range": 10.0
                 },
                 "RelationshipComponent": {
                     "Children": [],
@@ -657,8 +666,8 @@
                         0.45601436495780945,
                         0.11401355266571045
                     ],
-                    "Intensity": 1.0,
-                    "Range": 8.0
+                    "Intensity": 1000.0,
+                    "Range": 10.0
                 },
                 "RelationshipComponent": {
                     "Children": [],
@@ -695,8 +704,8 @@
                         0.45601436495780945,
                         0.11401355266571045
                     ],
-                    "Intensity": 1.0,
-                    "Range": 8.0
+                    "Intensity": 1000.0,
+                    "Range": 10.0
                 },
                 "RelationshipComponent": {
                     "Children": [],
@@ -842,12 +851,13 @@
             },
             {
                 "DirectionalLightComponent": {
+                    "AngularDiameter": 0.5299999713897705,
                     "Color": [
                         1.0,
-                        0.95686274766922,
-                        0.8392156958580017
+                        0.6,
+                        0.35
                     ],
-                    "Intensity": 3.0
+                    "Intensity": 800.0
                 },
                 "IDComponent": {
                     "ID": 13075392022024015807
@@ -857,9 +867,9 @@
                 },
                 "TransformComponent": {
                     "Rotation": [
-                        -0.6499999761581421,
+                        0.15,
                         0.0,
-                        0.5
+                        1.35
                     ],
                     "Scale": [
                         1.0,
@@ -883,8 +893,8 @@
                         0.45601436495780945,
                         0.11401355266571045
                     ],
-                    "Intensity": 1.0,
-                    "Range": 8.0
+                    "Intensity": 1000.0,
+                    "Range": 10.0
                 },
                 "RelationshipComponent": {
                     "Children": [],
@@ -921,8 +931,8 @@
                         0.5400034785270691,
                         0.1914873719215393
                     ],
-                    "Intensity": 1.0,
-                    "Range": 8.0
+                    "Intensity": 1000.0,
+                    "Range": 10.0
                 },
                 "RelationshipComponent": {
                     "Children": [],
@@ -959,8 +969,8 @@
                         0.45601436495780945,
                         0.11401355266571045
                     ],
-                    "Intensity": 1.0,
-                    "Range": 8.0
+                    "Intensity": 1000.0,
+                    "Range": 10.0
                 },
                 "RelationshipComponent": {
                     "Children": [],
@@ -997,8 +1007,8 @@
                         0.45601436495780945,
                         0.11401355266571045
                     ],
-                    "Intensity": 1.0,
-                    "Range": 8.0
+                    "Intensity": 1000.0,
+                    "Range": 10.0
                 },
                 "RelationshipComponent": {
                     "Children": [],
@@ -1027,32 +1037,74 @@
             }
         ],
         "Environment": {
-            "AmbientIntensity": 0.35,
-            "Exposure": 1.0,
+            "Atmosphere": {
+                "GroundAlbedo": [
+                    0.30000001192092896,
+                    0.30000001192092896,
+                    0.30000001192092896
+                ],
+                "MieAnisotropy": 0.800000011920929,
+                "MieScale": 1.0,
+                "OzoneScale": 1.0,
+                "RayleighScale": 1.0
+            },
+            "ClampSkyboxSun": true,
             "GroundColor": [
-                0.2,
-                0.17,
-                0.13
+                0.20000000298023224,
+                0.17000000178813934,
+                0.12999999523162842
             ],
             "HorizonColor": [
-                0.65,
-                0.66,
-                0.67
+                0.6499999761581421,
+                0.6600000262260437,
+                0.6700000166893005
             ],
+            "Intensity": 10.0,
+            "PhysicalSky": false,
             "SkyboxHandle": 9446329736917411582,
             "ZenithColor": [
-                0.35,
-                0.45,
-                0.55
+                0.3499999940395355,
+                0.44999998807907104,
+                0.550000011920929
             ]
+        },
+        "Exposure": {
+            "AdaptationSpeedDown": 1.0,
+            "AdaptationSpeedUp": 3.0,
+            "Compensation": -1.0,
+            "EV100": 15.0,
+            "MaxEV100": 18.0,
+            "MinEV100": -4.0,
+            "Mode": "Automatic"
         },
         "Handle": 13075392022024015803,
         "Name": "Sponza",
-        "Ssao": {
-            "Bias": 0.02500000037252903,
-            "Intensity": 1.0,
-            "Power": 1.5,
-            "Radius": 0.5
+        "Reflections": {
+            "Enabled": true,
+            "MaxRoughness": 0.6000000238418579,
+            "Quality": 2,
+            "Thickness": 0.15000000596046448
+        },
+        "Shadows": {
+            "ContactShadowLength": 0.30000001192092896,
+            "ContactShadows": true
+        },
+        "Tonemap": {
+            "Operator": "AgX"
+        },
+        "Version": 2,
+        "VolumetricFog": {
+            "Albedo": [
+                1.0,
+                1.0,
+                1.0
+            ],
+            "Anisotropy": 0.6000000238418579,
+            "BaseHeight": 0.0,
+            "Density": 0.019999999552965164,
+            "Enabled": false,
+            "HeightFalloff": 0.20000000298023224,
+            "MaxDistance": 100.0
         }
     }
 }
