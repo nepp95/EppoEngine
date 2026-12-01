@@ -165,14 +165,7 @@ TEST(App, Application_AdvanceFrames_StaysRunning)
     // Drive a batch of real frames; the app must survive and keep running
     // (nothing in this bare harness requests close).
     Testing::AppHarness::AdvanceFrames(30);
-
     EXPECT_TRUE(Testing::AppHarness::Get()->IsRunning());
-}
-
-TEST(App, Application_RepeatedAdvance_StaysRunning)
-{
-    if (!Testing::AppHarness::IsAvailable())
-        return;
 
     // A second batch reuses the same persisted app instance (boot-once per
     // process); stepping again must not crash or tear anything down.

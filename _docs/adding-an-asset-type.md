@@ -21,7 +21,8 @@ drift.
 3. **`AssetManager::GetAssetTypeFromPath`** (`AssetManager.cpp`) — map the file
    extension(s) to the new type. The content browser and `CreateAsset` classify
    files through it. Runtime-generated types with no file skip this — see
-   `GenerateAsset` and the reserved-handle (`id < 100`) path.
+   `GenerateAsset` and the reserved-handle (`id < 11`) path in
+   `GetOrLoadAsset`.
 
 4. **`AssetImporter`** (`AssetImporter.h` + `.cpp`) — add `ImportXxx` (and
    `ExportXxx` if savable) and register them in the `s_AssetImportFns` /
@@ -78,8 +79,10 @@ implementation.
 
 ## Verify
 
-Build `EppoEngineTesting` and run `ctest -R Scene` (+ `Project` /
-`PackedAssetManager` / `ProjectExporter` if you touched the pack path). Then
+Build `EppoEngineTesting` and run `ctest -R Scene` (+ `ctest -R Project` if you
+touched the pack path; it matches both the `Project` suite, which holds the
+`GameData` and `PackedAssetManager` tests, and the graphical `ProjectExport`
+suite). Then
 import a file of the new type through the content browser, confirm it lands in
 `AssetRegistry.json` with the right `Type` string and reloads; if packable,
 export the project and confirm the runtime loads it from `Game.eppak`.

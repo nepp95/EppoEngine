@@ -2,6 +2,7 @@
 #include "TestSupport/AppHarness.h"
 
 #include "Renderer/DeviceManager.h"
+#include "Renderer/Image.h"
 #include "Renderer/RenderCommandBuffer.h"
 
 using namespace Eppo;
@@ -14,11 +15,28 @@ struct RenderCommandBufferTimingState
     float NamedTimeAfterReuse = 0.0f;
 };
 
+namespace
+{
+    // A render target big enough that clearing it takes measurable GPU time.
+    auto MakeTimingTarget() -> Ref<Image>
+    {
+        return Image::Create(
+            ImageSpecification{
+                .ImageFormat = nvrhi::Format::RGBA8_UNORM,
+                .Width = 1024,
+                .Height = 1024,
+                .IsRenderTarget = true,
+                .DebugName = "Timing test target",
+            }
+        );
+    }
+}
+
 class RenderCommandBufferTimingLayer : public Layer
 {
 public:
     explicit RenderCommandBufferTimingLayer(Ref<RenderCommandBufferTimingState> state)
-        : m_State(std::move(state))
+        : m_State(std::move(state)), m_Target(MakeTimingTarget())
     {}
 
     auto OnUpdate(float) -> void override
@@ -35,7 +53,9 @@ public:
             m_State->NamedTimeAfterReuse = m_RenderCommandBuffer.GetTime("Pass", frameIndex);
         }
 
+        // Real GPU work inside both queries, so the read-back durations are strictly positive.
         m_RenderCommandBuffer.BeginTimerQuery("Pass");
+        m_RenderCommandBuffer.GetCommandList()->clearTextureFloat(m_Target->GetTexture(), nvrhi::AllSubresources, nvrhi::Color(1.0f, 1.0f, 1.0f, 1.0f));
         m_RenderCommandBuffer.EndTimerQuery("Pass");
         m_RenderCommandBuffer.End();
         m_RenderCommandBuffer.Submit();
@@ -45,6 +65,7 @@ public:
 
 private:
     Ref<RenderCommandBufferTimingState> m_State;
+    Ref<Image> m_Target;
     RenderCommandBuffer m_RenderCommandBuffer;
 };
 
@@ -70,31 +91,14 @@ TEST(Renderer, RenderCommandBuffer_BeginEndSubmitCompletes)
         return;
 
     RenderCommandBuffer renderCommandBuffer;
-    const uint32_t frameIndex = DeviceManager::Get()->GetCurrentFrameIndex();
 
     renderCommandBuffer.Begin("Test");
     EXPECT_TRUE(renderCommandBuffer.GetCommandList());
     renderCommandBuffer.End();
     renderCommandBuffer.Submit();
 
-    EXPECT_TRUE(renderCommandBuffer.GetTime(frameIndex) >= 0.0f);
-}
-
-TEST(Renderer, RenderCommandBuffer_NamedTimerIsReadableAfterSubmit)
-{
-    if (!Testing::AppHarness::IsAvailable())
-        return;
-
-    RenderCommandBuffer renderCommandBuffer;
-    const uint32_t frameIndex = DeviceManager::Get()->GetCurrentFrameIndex();
-
-    renderCommandBuffer.Begin();
-    renderCommandBuffer.BeginTimerQuery("Pass");
-    renderCommandBuffer.EndTimerQuery("Pass");
-    renderCommandBuffer.End();
-    renderCommandBuffer.Submit();
-
-    EXPECT_TRUE(renderCommandBuffer.GetTime("Pass", frameIndex) >= 0.0f);
+    // Submit hands the command list off; nothing is recording until the next Begin.
+    EXPECT_FALSE(renderCommandBuffer.GetCommandList());
 }
 
 TEST(Renderer, RenderCommandBuffer_TimingIsReadableAfterFrameSlotReuse)
@@ -114,7 +118,8 @@ TEST(Renderer, RenderCommandBuffer_TimingIsReadableAfterFrameSlotReuse)
     app->PushLayer<RenderCommandBufferTimingLayer>(state);
     Testing::AppHarness::AdvanceFrames(maxFramesInFlight + 1);
 
+    // Timestamps are read back when Begin() reuses a frame slot, so only then are they populated.
     EXPECT_TRUE(state->ReusedFrameSlot);
-    EXPECT_TRUE(state->TimeAfterReuse >= 0.0f);
-    EXPECT_TRUE(state->NamedTimeAfterReuse >= 0.0f);
+    EXPECT_GT(state->TimeAfterReuse, 0.0f);
+    EXPECT_GT(state->NamedTimeAfterReuse, 0.0f);
 }
