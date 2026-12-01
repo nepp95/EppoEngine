@@ -26,19 +26,14 @@ TEST(Core, Buffer_ConstructWithSize)
     buffer.Release();
 }
 
-TEST(Core, Buffer_ConstructWithData)
+TEST(Core, Buffer_ConstructWithDataAdoptsPointer)
 {
-    auto data = new uint8_t[256];
-    EP_REQUIRE(data);
-    for (uint32_t i = 0; i < 256; i++)
-        data[i] = static_cast<uint8_t>(rand());
+    auto* data = new uint8_t[256];
 
+    // The pointer constructor adopts the allocation instead of copying it; Release() frees it.
     Buffer buffer(data, 256);
-    EP_REQUIRE(buffer.Data);
+    EXPECT_EQ(data, buffer.Data);
     EXPECT_EQ(256, buffer.Size);
-
-    for (uint32_t i = 0; i < 256; i++)
-        EXPECT_EQ(data[i], buffer.Data[i]);
 
     buffer.Release();
 }
@@ -76,6 +71,7 @@ TEST(Core, Buffer_CopyOtherBuffer)
     auto bufferB = Buffer::Copy(bufferA);
     EXPECT_TRUE(bufferA.Data);
     EXPECT_TRUE(bufferB.Data);
+    EXPECT_NE(bufferA.Data, bufferB.Data);
     EXPECT_EQ(bufferA.Size, bufferB.Size);
 
     for (uint32_t i = 0; i < 256; i++)
@@ -87,12 +83,13 @@ TEST(Core, Buffer_CopyOtherBuffer)
 
 TEST(Core, Buffer_CopyData)
 {
-    auto data = new uint8_t[256];
+    uint8_t data[256];
     for (uint32_t i = 0; i < 256; i++)
         data[i] = static_cast<uint8_t>(rand());
 
     auto buffer = Buffer::Copy(data, 256);
     EXPECT_TRUE(buffer.Data);
+    EXPECT_NE(data, buffer.Data);
     EXPECT_EQ(256, buffer.Size);
 
     for (uint32_t i = 0; i < 256; i++)

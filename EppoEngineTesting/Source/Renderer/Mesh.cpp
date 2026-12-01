@@ -400,7 +400,8 @@ namespace
     }
 }
 
-TEST(Renderer, Material_DefaultTextureHandlesProduceInvalidIndices)
+// Pure CPU (no device): Core suite, so headless CI runs it.
+TEST(Core, Material_DefaultTextureHandlesProduceInvalidIndices)
 {
     const Material material;
 
@@ -411,7 +412,8 @@ TEST(Renderer, Material_DefaultTextureHandlesProduceInvalidIndices)
     }
 }
 
-TEST(Renderer, Material_SharedTextureHandleProducesSameGlobalIndex)
+// Pure CPU (no device): Core suite, so headless CI runs it.
+TEST(Core, Material_SharedTextureHandleProducesSameGlobalIndex)
 {
     const auto handle = CreateRef<BindlessHandle>();
     handle->Index = 42;
