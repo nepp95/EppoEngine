@@ -70,12 +70,30 @@ namespace Eppo
         float Radius = 1.0f;
     };
 
-    struct SsaoSettings
+    enum class AmbientOcclusionQuality : uint8_t
     {
-        float Radius = 0.5f;
-        float Bias = 0.025f;
-        float Power = 1.5f;
-        float Intensity = 1.0f;
+        Low = 0,
+        Medium = 1,
+        High = 2,
+        Ultra = 3,
+    };
+
+    // Ground truth ambient occlusion (GTAO), applied to indirect light.
+    struct AmbientOcclusionSettings
+    {
+        bool Enabled = true;
+        float Radius = 0.75f; // world-space distance in meters within which surfaces occlude each other
+        float Falloff = 0.6f; // fraction of the radius over which occlusion fades out
+        float Power = 1.5f; // contrast; 1 is physically based
+        float Intensity = 1.0f; // 0 disables the effect, 1 applies it fully
+        AmbientOcclusionQuality Quality = AmbientOcclusionQuality::High;
+    };
+
+    struct ShadowSettings
+    {
+        // Screen-space contact shadows for the directional light, recovering detail shadow maps are too coarse for.
+        bool ContactShadows = true;
+        float ContactShadowLength = 0.3f; // meters
     };
 
     class Scene : public Asset, public std::enable_shared_from_this<Scene>
@@ -153,8 +171,10 @@ namespace Eppo
         [[nodiscard]] auto GetTonemapSettings() const -> const TonemapSettings& { return m_TonemapSettings; }
         [[nodiscard]] auto GetBloomSettings() -> BloomSettings& { return m_BloomSettings; }
         [[nodiscard]] auto GetBloomSettings() const -> const BloomSettings& { return m_BloomSettings; }
-        [[nodiscard]] auto GetSsaoSettings() -> SsaoSettings& { return m_SsaoSettings; }
-        [[nodiscard]] auto GetSsaoSettings() const -> const SsaoSettings& { return m_SsaoSettings; }
+        [[nodiscard]] auto GetAmbientOcclusionSettings() -> AmbientOcclusionSettings& { return m_AmbientOcclusionSettings; }
+        [[nodiscard]] auto GetAmbientOcclusionSettings() const -> const AmbientOcclusionSettings& { return m_AmbientOcclusionSettings; }
+        [[nodiscard]] auto GetShadowSettings() -> ShadowSettings& { return m_ShadowSettings; }
+        [[nodiscard]] auto GetShadowSettings() const -> const ShadowSettings& { return m_ShadowSettings; }
 
         // Null outside runtime (between OnRuntimeStop and the next OnRuntimeStart).
         [[nodiscard]] auto GetPhysicsWorld() const -> Ref<PhysicsWorld> { return m_PhysicsWorld; }
@@ -178,7 +198,8 @@ namespace Eppo
         ExposureSettings m_ExposureSettings;
         TonemapSettings m_TonemapSettings;
         BloomSettings m_BloomSettings;
-        SsaoSettings m_SsaoSettings;
+        AmbientOcclusionSettings m_AmbientOcclusionSettings;
+        ShadowSettings m_ShadowSettings;
 
         std::vector<std::string> m_ColliderlessRigidBodies;
         std::vector<UUID> m_EntitiesToDestroy;

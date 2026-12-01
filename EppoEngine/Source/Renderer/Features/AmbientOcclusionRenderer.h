@@ -4,35 +4,50 @@
 
 namespace Eppo
 {
-    struct SsaoSettings;
+    struct AmbientOcclusionSettings;
 
-    // Screen-space ambient occlusion from the G-buffer depth and normals. Produces a full-resolution occlusion term
-    // the lighting pass applies to indirect light.
+    // Ground truth ambient occlusion (gtaoDepth / gtaoMain / gtaoDenoise compute kernels):
+    //   1. view-space depth mip chain from the depth buffer
+    //   2. horizon search and cosine-weighted visibility integral per pixel
+    //   3. separable depth-aware denoise
+    // The result is a full-resolution visibility term the lighting pass applies to indirect light.
     class AmbientOcclusionRenderer
     {
     public:
         AmbientOcclusionRenderer(uint32_t width, uint32_t height);
 
         auto Resize(uint32_t width, uint32_t height) -> void;
-        auto Prepare(const SsaoSettings& settings, uint32_t width, uint32_t height) -> void;
-        auto Upload(const nvrhi::CommandListHandle& commandList) const -> void;
+        auto Prepare(const AmbientOcclusionSettings& settings) -> void;
+        // Resolves the bindless views the kernels use; call before any pass of the frame binds the heap.
+        auto RegisterBindlessViews(const Ref<Image>& depth, const Ref<Image>& normals) const -> void;
         auto Render(const SceneRenderContext& context, const Ref<Image>& depth, const Ref<Image>& normals) -> void;
 
-        [[nodiscard]] auto GetOcclusion() const -> const Ref<Image>&;
-        [[nodiscard]] auto GetPasses() const -> std::vector<Ref<RenderPass>> { return { m_EvaluationPass, m_BlurPass }; }
+        [[nodiscard]] auto GetOcclusion() const -> const Ref<Image>& { return m_Occlusion; }
+        [[nodiscard]] auto GetPasses() const -> std::vector<Ref<ComputePass>> { return { m_DepthPass, m_MainPass, m_DenoisePass }; }
 
     private:
-        static constexpr uint32_t s_KernelSize = 32;
+        auto CreateImages(uint32_t width, uint32_t height) -> void;
 
-        struct SsaoData
-        {
-            std::array<glm::vec4, s_KernelSize> Kernel;
-            glm::vec4 Params; // radius, bias, power, intensity
-            glm::vec4 InvSize;
-        } m_SsaoData{};
+    private:
+        static constexpr uint32_t s_DepthMipCount = 5;
 
-        Ref<UniformBuffer> m_SsaoUB = nullptr;
-        Ref<RenderPass> m_EvaluationPass = nullptr;
-        Ref<RenderPass> m_BlurPass = nullptr;
+        uint32_t m_Width = 0;
+        uint32_t m_Height = 0;
+
+        bool m_Enabled = true;
+        float m_Radius = 0.75f;
+        float m_Falloff = 0.6f;
+        float m_Power = 1.5f;
+        float m_Intensity = 1.0f;
+        uint32_t m_SliceCount = 3;
+        uint32_t m_StepCount = 8;
+
+        Ref<Image> m_ViewDepth = nullptr; // R32F, s_DepthMipCount mips
+        Ref<Image> m_RawOcclusion = nullptr; // R16F, noisy and blurred horizontally
+        Ref<Image> m_Occlusion = nullptr; // R16F, final
+
+        Ref<ComputePass> m_DepthPass = nullptr;
+        Ref<ComputePass> m_MainPass = nullptr;
+        Ref<ComputePass> m_DenoisePass = nullptr;
     };
 }

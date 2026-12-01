@@ -20,6 +20,7 @@ Texture2D uGBuffer3 : register(t3, space0);
 Texture2D<float> uDepth : register(t4, space0);
 Texture2D<float> uAmbientOcclusion : register(t5, space0);
 StructuredBuffer<ExposureData> uExposure : register(t6, space0);
+Texture2D<float> uContactShadows : register(t7, space0);
 
 FullscreenVaryings VSMain(const uint vertexID : SV_VertexID)
 {
@@ -54,13 +55,19 @@ float4 PSMain(const FullscreenVaryings input) : SV_Target
 
     const float viewDepth = -mul(uFrame.View, float4(surface.Position, 1.0)).z;
 
+    // Per-pixel rotation of the shadow filter disks, varied over frames for temporal anti-aliasing to resolve.
+    const float2 noisePixel = input.Position.xy + float(uFrame.FrameIndex % 64u) * float2(5.588238, 3.137201);
+    const float filterRotation = InterleavedGradientNoise(noisePixel) * TWO_PI;
+
     // Direct lighting
     float3 direct = 0.0;
 
     if (uLights.HasDirectionalLight != 0u)
     {
         const float3 L = normalize(-uLights.Directional.Direction.xyz);
-        const float shadow = DirectionalShadow(uShadow, viewDepth, surface.Position, surface.N, L);
+        float shadow = DirectionalShadow(uShadow, viewDepth, surface.Position, surface.N, L, filterRotation);
+        shadow *= uContactShadows.Load(pixel);
+        shadow *= MicroShadowing(saturate(dot(surface.N, L)), surface.AmbientOcclusion);
         direct += EvaluateBRDF(surface, L, uLights.Directional.Illuminance.rgb * shadow);
     }
 
@@ -76,7 +83,8 @@ float4 PSMain(const FullscreenVaryings input) : SV_Target
             continue;
 
         const float3 L = toLight * rsqrt(max(distanceSquared, 1e-8));
-        const float shadow = PointShadow(uShadow, light, i, surface.Position, surface.N, L);
+        float shadow = PointShadow(uShadow, light, i, surface.Position, surface.N, L, filterRotation);
+        shadow *= MicroShadowing(saturate(dot(surface.N, L)), surface.AmbientOcclusion);
         // Luminous intensity (cd) over squared distance gives illuminance (lx) at the surface.
         const float3 illuminance = light.Intensity.rgb * PointLightAttenuation(distanceSquared, range) * shadow;
         direct += EvaluateBRDF(surface, L, illuminance);

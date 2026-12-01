@@ -206,11 +206,17 @@ namespace Eppo
         data["Scene"]["Bloom"]["Intensity"] = bloom.Intensity;
         data["Scene"]["Bloom"]["Radius"] = bloom.Radius;
 
-        const auto& ssao = m_SceneContext->GetSsaoSettings();
-        data["Scene"]["Ssao"]["Radius"] = ssao.Radius;
-        data["Scene"]["Ssao"]["Bias"] = ssao.Bias;
-        data["Scene"]["Ssao"]["Power"] = ssao.Power;
-        data["Scene"]["Ssao"]["Intensity"] = ssao.Intensity;
+        const auto& ambientOcclusion = m_SceneContext->GetAmbientOcclusionSettings();
+        data["Scene"]["AmbientOcclusion"]["Enabled"] = ambientOcclusion.Enabled;
+        data["Scene"]["AmbientOcclusion"]["Radius"] = ambientOcclusion.Radius;
+        data["Scene"]["AmbientOcclusion"]["Falloff"] = ambientOcclusion.Falloff;
+        data["Scene"]["AmbientOcclusion"]["Power"] = ambientOcclusion.Power;
+        data["Scene"]["AmbientOcclusion"]["Intensity"] = ambientOcclusion.Intensity;
+        data["Scene"]["AmbientOcclusion"]["Quality"] = static_cast<uint32_t>(ambientOcclusion.Quality);
+
+        const auto& shadows = m_SceneContext->GetShadowSettings();
+        data["Scene"]["Shadows"]["ContactShadows"] = shadows.ContactShadows;
+        data["Scene"]["Shadows"]["ContactShadowLength"] = shadows.ContactShadowLength;
 
         auto entities = json::array();
 
@@ -345,19 +351,33 @@ namespace Eppo
             exposure.EV100 = s_LegacyEV100 - glm::log2(legacyExposure);
         }
 
-        if (data["Scene"].contains("Ssao"))
+        // Scenes from before GTAO stored "Ssao"; its radius and intensity carry over.
+        const char* ambientOcclusionKey = data["Scene"].contains("AmbientOcclusion") ? "AmbientOcclusion" : "Ssao";
+        if (data["Scene"].contains(ambientOcclusionKey))
         {
-            const auto& ssaoJson = data["Scene"]["Ssao"];
-            auto& ssao = m_SceneContext->GetSsaoSettings();
+            const auto& aoJson = data["Scene"][ambientOcclusionKey];
+            auto& ambientOcclusion = m_SceneContext->GetAmbientOcclusionSettings();
 
-            if (ssaoJson.contains("Radius"))
-                ssao.Radius = ssaoJson["Radius"].get<float>();
-            if (ssaoJson.contains("Bias"))
-                ssao.Bias = ssaoJson["Bias"].get<float>();
-            if (ssaoJson.contains("Power"))
-                ssao.Power = ssaoJson["Power"].get<float>();
-            if (ssaoJson.contains("Intensity"))
-                ssao.Intensity = ssaoJson["Intensity"].get<float>();
+            ambientOcclusion.Enabled = aoJson.value("Enabled", ambientOcclusion.Enabled);
+            ambientOcclusion.Radius = aoJson.value("Radius", ambientOcclusion.Radius);
+            ambientOcclusion.Falloff = aoJson.value("Falloff", ambientOcclusion.Falloff);
+            ambientOcclusion.Intensity = aoJson.value("Intensity", ambientOcclusion.Intensity);
+
+            if (std::string_view(ambientOcclusionKey) == "AmbientOcclusion")
+            {
+                ambientOcclusion.Power = aoJson.value("Power", ambientOcclusion.Power);
+                const uint32_t quality = aoJson.value("Quality", static_cast<uint32_t>(ambientOcclusion.Quality));
+                ambientOcclusion.Quality = static_cast<AmbientOcclusionQuality>(glm::min(quality, 3u));
+            }
+        }
+
+        if (data["Scene"].contains("Shadows"))
+        {
+            const auto& shadowJson = data["Scene"]["Shadows"];
+            auto& shadows = m_SceneContext->GetShadowSettings();
+
+            shadows.ContactShadows = shadowJson.value("ContactShadows", shadows.ContactShadows);
+            shadows.ContactShadowLength = shadowJson.value("ContactShadowLength", shadows.ContactShadowLength);
         }
 
         auto& entities = data["Scene"]["Entities"];
@@ -433,6 +453,7 @@ namespace Eppo
                 auto& nc = newEntity.AddComponent<DirectionalLightComponent>();
                 nc.Color = c.value("Color", nc.Color);
                 nc.Intensity = c.value("Intensity", nc.Intensity);
+                nc.AngularDiameter = c.value("AngularDiameter", nc.AngularDiameter);
 
                 // Unitless intensity -> lux
                 if (version < 2)
@@ -586,6 +607,7 @@ namespace Eppo
             const auto& c = entity.GetComponent<DirectionalLightComponent>();
             e["DirectionalLightComponent"]["Color"] = c.Color;
             e["DirectionalLightComponent"]["Intensity"] = c.Intensity;
+            e["DirectionalLightComponent"]["AngularDiameter"] = c.AngularDiameter;
         }
 
         if (entity.HasComponent<PointLightComponent>())
