@@ -15,7 +15,9 @@ namespace Eppo
         template<typename T>
         auto DrawAddComponentEntry(const std::string& label) const -> void;
 
+        // Draws a removable, collapsible section for component T. With propertyTable set, uiFn runs inside the shared
+        // label/value table, so it only needs PropertyWidgets::Label plus a widget per row.
         template<typename T, typename FN>
-        auto DrawComponent(Entity entity, FN uiFn, const std::string& tag = {}) -> void;
+        auto DrawComponent(const char* label, Entity entity, FN uiFn, bool propertyTable = true) -> void;
     };
 }

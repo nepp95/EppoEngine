@@ -194,62 +194,123 @@ namespace Eppo
         };
 
         ImGui::Begin("Scene Renderer");
-        ImGui::SeparatorText("Scene");
+
+        // Right-aligns a value in the current table cell so the timing column lines up.
+        const auto RightAlignedText = [](const char* text) -> void
+        {
+            const float offset = ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(text).x;
+
+            if (offset > 0.0f)
+                ImGui::SetCursorPosX(ImGui::GetCursorPosX() + offset);
+
+            ImGui::TextUnformatted(text);
+        };
+
+        const auto BeginStatsTable = [](const char* id) -> bool
+        {
+            if (!ImGui::BeginTable(id, 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp))
+                return false;
+
+            ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("000000000").x);
+
+            return true;
+        };
+
+        const auto StatRow = [&RightAlignedText](const char* name, const std::string& value) -> void
+        {
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(name);
+            ImGui::TableNextColumn();
+            RightAlignedText(value.c_str());
+        };
 
         PassStatistics totalStatistics{};
         float totalTimeMs = 0.0f;
 
-        for (const auto& row : rows)
+        ImGui::SeparatorText("Scene (GPU ms)");
+
+        if (BeginStatsTable("##ScenePasses"))
         {
-            PassStatistics statistics{};
-
-            for (const auto& pass : row.Passes)
+            for (const auto& row : rows)
             {
-                // Some passes are created lazily (the forward pass on the first frame with transparency).
-                if (pass)
+                PassStatistics statistics{};
+
+                for (const auto& pass : row.Passes)
+                {
+                    // Some passes are created lazily (the forward pass on the first frame with transparency).
+                    if (pass)
+                        statistics += pass->GetStatistics();
+                }
+
+                for (const auto& pass : row.ComputePasses)
                     statistics += pass->GetStatistics();
+
+                const float timeMs = commandBuffer->GetTimeMs(row.Label, frameIndex);
+                totalStatistics += statistics;
+                totalTimeMs += timeMs;
+
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                const bool opened = ImGui::TreeNodeEx(row.Label.c_str(), ImGuiTreeNodeFlags_SpanAllColumns);
+                ImGui::TableNextColumn();
+                RightAlignedText(std::format("{:.2f}", timeMs).c_str());
+
+                if (opened)
+                {
+                    StatRow("Draw calls", std::to_string(statistics.DrawCalls));
+                    StatRow("Dispatches", std::to_string(statistics.Dispatches));
+                    StatRow("Meshes", std::to_string(statistics.Meshes));
+                    StatRow("Submeshes", std::to_string(statistics.Submeshes));
+                    StatRow("Instances", std::to_string(statistics.Instances));
+                    StatRow("Vertices", std::to_string(statistics.Vertices));
+                    StatRow("Indices", std::to_string(statistics.Indices));
+                    ImGui::TreePop();
+                }
             }
 
-            for (const auto& pass : row.ComputePasses)
-                statistics += pass->GetStatistics();
-
-            const float timeMs = commandBuffer->GetTimeMs(row.Label, frameIndex);
-            totalStatistics += statistics;
-            totalTimeMs += timeMs;
-
-            if (ImGui::TreeNodeEx(row.Label.c_str(), 0, "%s: %.2fms", row.Label.c_str(), timeMs))
-            {
-                ImGui::Text("Draw calls: %u", statistics.DrawCalls);
-                ImGui::Text("Dispatches: %u", statistics.Dispatches);
-                ImGui::Text("Meshes: %u", statistics.Meshes);
-                ImGui::Text("Submeshes: %u", statistics.Submeshes);
-                ImGui::Text("Instances: %u", statistics.Instances);
-                ImGui::Text("Vertices: %u", statistics.Vertices);
-                ImGui::Text("Indices: %u", statistics.Indices);
-                ImGui::TreePop();
-            }
+            StatRow("Scene total", std::format("{:.2f}", totalTimeMs));
+            StatRow("Draw calls", std::to_string(totalStatistics.DrawCalls));
+            ImGui::EndTable();
         }
 
-        ImGui::Text("Scene total: %u draw calls, %.2fms", totalStatistics.DrawCalls, totalTimeMs);
-
         // UI is tracked and reported separately from the scene.
-        ImGui::SeparatorText("UI");
         const PassStatistics uiStats = imguiRenderer->GetStats();
-        ImGui::Text("UI: %.2fms", imguiRenderer->GetGPUTime(frameIndex));
-        ImGui::Text("Draw calls: %u", uiStats.DrawCalls);
-        ImGui::Text("Vertices: %u", uiStats.Vertices);
-        ImGui::Text("Indices: %u", uiStats.Indices);
+        const float uiTimeMs = imguiRenderer->GetGPUTime(frameIndex);
+        ImGui::SeparatorText("UI");
+
+        if (BeginStatsTable("##UiStats"))
+        {
+            StatRow("GPU ms", std::format("{:.2f}", uiTimeMs));
+            StatRow("Draw calls", std::to_string(uiStats.DrawCalls));
+            StatRow("Vertices", std::to_string(uiStats.Vertices));
+            StatRow("Indices", std::to_string(uiStats.Indices));
+            ImGui::EndTable();
+        }
 
         // Everything on screen: scene passes plus UI.
-        const std::string totalLabel = std::format("Total: {:.2f}ms", totalTimeMs + imguiRenderer->GetGPUTime(frameIndex));
-        ImGui::SeparatorText(totalLabel.c_str());
-        ImGui::Text("Draw calls: %u", totalStatistics.DrawCalls + uiStats.DrawCalls);
-        ImGui::Text("Vertices: %u", totalStatistics.Vertices + uiStats.Vertices);
-        ImGui::Text("Indices: %u", totalStatistics.Indices + uiStats.Indices);
+        ImGui::SeparatorText("Total");
+
+        if (BeginStatsTable("##TotalStats"))
+        {
+            StatRow("GPU ms", std::format("{:.2f}", totalTimeMs + uiTimeMs));
+            StatRow("Draw calls", std::to_string(totalStatistics.DrawCalls + uiStats.DrawCalls));
+            StatRow("Vertices", std::to_string(totalStatistics.Vertices + uiStats.Vertices));
+            StatRow("Indices", std::to_string(totalStatistics.Indices + uiStats.Indices));
+            ImGui::EndTable();
+        }
 
         ImGui::SeparatorText("Camera");
         const glm::vec4& position = m_FrameData.CameraPosition;
-        ImGui::Text("Position: x: %.2f, y: %.2f, z: %.2f", position.x, position.y, position.z);
+
+        if (BeginStatsTable("##CameraStats"))
+        {
+            StatRow("X", std::format("{:.2f}", position.x));
+            StatRow("Y", std::format("{:.2f}", position.y));
+            StatRow("Z", std::format("{:.2f}", position.z));
+            ImGui::EndTable();
+        }
 
         ImGui::End();
     }

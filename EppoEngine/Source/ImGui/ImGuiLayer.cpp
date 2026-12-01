@@ -2,8 +2,10 @@
 #include "ImGui/ImGuiLayer.h"
 
 #include "Core/Application.h"
+#include "ImGui/Theme.h"
 #include "Renderer/DeviceManager.h"
 
+#include <GLFW/glfw3.h>
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
 #include <ImGuizmo.h>
@@ -21,9 +23,9 @@ namespace Eppo
             ImGuiStyle& style = ImGui::GetStyle();
             ImVec4* colors = style.Colors;
 
-            const ImVec4 accent = { 0.910f, 0.392f, 0.110f, 1.00f }; // #E8641C
-            const ImVec4 accentHover = { 0.961f, 0.475f, 0.227f, 1.00f }; // #F5793A
-            const ImVec4 accentActive = { 0.788f, 0.325f, 0.082f, 1.00f }; // #C95315
+            const ImVec4 accent = Theme::Accent;
+            const ImVec4 accentHover = Theme::AccentHover;
+            const ImVec4 accentActive = Theme::AccentActive;
 
             const ImVec4 bg0 = { 0.086f, 0.086f, 0.098f, 1.00f };
             const ImVec4 bg1 = { 0.125f, 0.125f, 0.141f, 1.00f };
@@ -133,9 +135,27 @@ namespace Eppo
             style.Colors[ImGuiCol_WindowBg].w = 1.0f;
         }
 
-        // Initialize imgui for glfw
         const auto& dm = DeviceManager::Get();
         const auto& window = Application::Get().GetWindow();
+
+        // Scale fonts and style sizes with the monitor's content scale (Windows display scaling, Wayland/X11 scale) so
+        // the editor stays readable on high-DPI screens. Fonts rescale automatically when a window moves to a monitor
+        // with a different scale; style sizes are fixed at startup.
+        float contentScaleX = 1.0f;
+        float contentScaleY = 1.0f;
+        glfwGetWindowContentScale(window->GetNative(), &contentScaleX, &contentScaleY);
+
+        const float dpiScale = std::max(contentScaleX, 1.0f);
+        if (dpiScale != 1.0f)
+        {
+            ImGuiStyle& style = ImGui::GetStyle();
+            style.ScaleAllSizes(dpiScale);
+            style.FontScaleDpi = dpiScale;
+        }
+
+        io.ConfigDpiScaleFonts = true;
+
+        // Initialize imgui for glfw
 
         if (dm->GetParams().API == RendererAPI::Vulkan)
             ImGui_ImplGlfw_InitForVulkan(window->GetNative(), true);
