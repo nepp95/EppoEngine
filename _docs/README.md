@@ -7,7 +7,10 @@ usually means the type quietly vanishes from copy, save, packing, or the
 inspector rather than failing to build.
 
 File paths are stable; line numbers are not — grep for the anchor symbols named
-in each doc.
+in each doc. The "Verify" steps shorten test runs to `ctest -R <Suite>`; run that
+from `build/bin/<Configuration>-<system>-x86_64` or add
+`--test-dir build/bin/<Configuration>-<system>-x86_64`, as in the
+[README](../README.md#tests).
 
 - [Adding an asset type](adding-an-asset-type.md)
 - [Adding a component](adding-a-component.md)

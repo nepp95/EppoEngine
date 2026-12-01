@@ -36,8 +36,10 @@ inherits the whole [component checklist](adding-a-component.md).
 
 ## Debug rendering
 
-6. If colliders are drawn as wireframes, extend the collider wireframe pass in the
-   `SceneRenderer` / editor render path so the new shape is visible.
+6. **`SceneRenderer::GatherWireframes`** (`Renderer/SceneRenderer.cpp`) draws
+   every collider component as a wireframe while collider display is on
+   (`m_ShowColliders`). Add a block for the new component; if it needs a mesh
+   the renderer does not load yet, add it to `EnsureDebugMeshes`.
 
 ## Verify
 
