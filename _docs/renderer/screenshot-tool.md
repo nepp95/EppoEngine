@@ -33,7 +33,7 @@ EppoScreenshot --project EppoEditor/Projects/Test/Test.epproj \
 | `--width`, `--height` | Image size in pixels (default 1920x1080). |
 | `--frames <n>` | Frames rendered after loading has settled, before the capture (default 16). Temporal effects such as anti-aliasing and automatic exposure need a few frames to converge. |
 | `--camera x,y,z,pitch,yaw` | Free camera position in meters and orientation in degrees, instead of the scene's primary camera. Yaw -90 looks down -Z; negative pitch looks down. Without it, the scene must have a primary camera. |
-| `--renderer vulkan\|dx12` | Graphics API. Defaults to DX12 on Windows and Vulkan elsewhere. |
+| `--renderer vulkan\|dx12` | Graphics API. Defaults to Vulkan. `dx12` is available on Windows only. |
 | `--engine-dir <path>` | Directory that contains `Resources/` (the engine shader sources). Defaults to the repository's `EppoEditor` folder. |
 | `--help` | Print the usage text and exit. |
 

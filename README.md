@@ -4,7 +4,7 @@
 
 EppoEngine is a C++20 game engine and editor I am building as a hobby, mostly to learn more about various related subjects.
 
-It renders through nvrhi, with a Vulkan backend on Windows and Linux and a DirectX 12 backend on Windows. On Windows the editor and runtime start on DirectX 12. The renderer is a physically based deferred pipeline with physical light units and exposure, GTAO, soft (PCSS) and contact shadows, forward transparency with thin transmission, TAA, screen-space reflections, a physical sky and volumetric fog; see [Rendering pipeline](_docs/renderer/rendering-pipeline.md). Game scripts are written in C# on .NET 10.
+It renders through nvrhi, with a Vulkan backend on Windows and Linux and a DirectX 12 backend on Windows. Vulkan is the default on every platform; DirectX 12 can be selected on Windows. The renderer is a physically based deferred pipeline with physical light units and exposure, GTAO, soft (PCSS) and contact shadows, forward transparency with thin transmission, TAA, screen-space reflections, a physical sky and volumetric fog; see [Rendering pipeline](_docs/renderer/rendering-pipeline.md). Game scripts are written in C# on .NET 10.
 
 ## Prerequisites
 
