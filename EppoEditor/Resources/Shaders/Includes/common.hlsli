@@ -6,6 +6,7 @@
 
 static const float PI = 3.14159265359;
 static const float TWO_PI = 6.28318530718;
+static const float HALF_PI = 1.57079632679;
 static const float INV_PI = 0.31830988618;
 static const float HALF_MAX = 65504.0;
 

@@ -21,6 +21,8 @@ namespace Eppo
         uint32_t Height = 0;
         float DeltaTime = 0.0f;
         uint32_t FrameIndex = 0;
+        // Projection terms that linearize device depth: view depth = y / (depth + x) (zero-to-one perspective).
+        glm::vec2 DepthToViewZ = glm::vec2(0.0f);
 
         Ref<UniformBuffer> FrameUB = nullptr; // FrameData (common.hlsli)
         Ref<UniformBuffer> LightsUB = nullptr; // LightData (lights.hlsli)

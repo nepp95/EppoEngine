@@ -47,8 +47,9 @@ namespace Eppo
         [[nodiscard]] auto GetFinalImage() const -> const Ref<Image>&;
 
         auto SubmitMesh(AssetHandle meshHandle, const glm::mat4& transform) -> void;
-        // illuminance in lux
-        auto SubmitDirectionalLight(const glm::vec3& direction, const glm::vec3& color, float illuminance) -> void;
+        // illuminance in lux, angular diameter of the light source in degrees (the sun is ~0.53)
+        auto SubmitDirectionalLight(const glm::vec3& direction, const glm::vec3& color, float illuminance, float angularDiameter = 0.53f)
+            -> void;
         // luminous power in lumens, range in meters
         auto SubmitPointLight(const glm::vec3& position, const glm::vec3& color, float luminousPower, float range) -> void;
 

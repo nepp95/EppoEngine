@@ -38,25 +38,27 @@ struct Cascade
     float SplitDistance; // view-space far depth of this cascade
     float WorldUnitsPerTexel;
     float TransitionStart;
-    float Padding;
+    float DepthRange; // world-space depth covered by the cascade's [0, 1] depth range
 };
 
 struct ShadowData
 {
     Cascade Cascades[SHADOW_CASCADE_COUNT];
     uint ShadowMapIndex;
-    uint ShadowSamplerIndex;
+    uint PointSamplerIndex; // raw depth reads (blocker search)
+    uint ComparisonSamplerIndex; // filtered depth tests
     float DepthBiasTexels;
     float NormalBiasTexels;
     float ShadowDistance;
     float DirectionalInvMapSize;
     float PointInvMapSize;
-    uint Padding0;
+    float SunTanAngularRadius; // penumbra growth per unit of blocker-receiver distance
+    float MaxPenumbraTexels;
+    uint2 Padding0;
     float4x4 PointLightViewProjections[POINT_SHADOW_FACE_COUNT];
     uint PointShadowMapIndex;
-    uint PointShadowSamplerIndex;
     uint PointShadowLightCount;
-    uint Padding1;
+    uint2 Padding1;
 };
 
 // Karis 2013, "Real Shading in Unreal Engine 4": inverse square falloff, windowed to reach zero at the range.
@@ -67,8 +69,32 @@ float PointLightAttenuation(const float distanceSquared, const float range)
     return window * window / max(distanceSquared, 1e-4);
 }
 
+// Chan 2018, "Material Advances in Call of Duty: WWII". Baked material occlusion also hides small crevices from
+// direct light, which keeps texture AO from looking painted on in sunlight.
+float MicroShadowing(const float NoL, const float materialOcclusion)
+{
+    const float aperture = 2.0 * materialOcclusion * materialOcclusion;
+    return saturate(NoL + aperture - 1.0);
+}
+
+// Vogel (golden angle) disk: evenly spread taps for any count; `rotation` decorrelates neighbouring pixels.
+float2 VogelDiskSample(const uint index, const uint count, const float rotation)
+{
+    const float goldenAngle = 2.39996323;
+    const float radius = sqrt((float(index) + 0.5) / float(count));
+    const float theta = float(index) * goldenAngle + rotation;
+    return radius * float2(cos(theta), sin(theta));
+}
+
+static const uint SHADOW_BLOCKER_SAMPLES = 16;
+static const uint SHADOW_FILTER_SAMPLES = 24;
+
+// Percentage-closer soft shadows (Fernando 2005) for the sun. A blocker search estimates the average occluder depth;
+// the penumbra then widens with the occluder-receiver distance times the sun's angular size, so contact points stay
+// sharp and distant casters soften like real sunlight. Filtering uses hardware comparison samples.
 bool SampleDirectionalCascade(
-    const ShadowData shadow, const uint cascade, const float3 worldPosition, const float3 N, const float3 L, out float visibility
+    const ShadowData shadow, const uint cascade, const float3 worldPosition, const float3 N, const float3 L, const float rotation,
+    out float visibility
 )
 {
     visibility = 1.0;
@@ -84,34 +110,61 @@ bool SampleDirectionalCascade(
     if (lightNdc.z < 0.0 || lightNdc.z > 1.0)
         return false;
 
+    const float texel = shadow.DirectionalInvMapSize;
     const float2 uv = NdcToUv(lightNdc.xy);
-    const float border = shadow.DirectionalInvMapSize * 1.5;
+    const float border = texel * (shadow.MaxPenumbraTexels + 1.0);
     if (any(uv < border) || any(uv > 1.0 - border))
         return false;
 
     Texture2DArray<float> shadowMap = ResourceDescriptorHeap[shadow.ShadowMapIndex];
-    SamplerState shadowSampler = SamplerDescriptorHeap[shadow.ShadowSamplerIndex];
+    SamplerState pointSampler = SamplerDescriptorHeap[shadow.PointSamplerIndex];
+    SamplerComparisonState comparisonSampler = SamplerDescriptorHeap[shadow.ComparisonSamplerIndex];
 
-    const float compareDepth = lightNdc.z - shadow.DepthBiasTexels * shadow.DirectionalInvMapSize;
-    float visibleSamples = 0.0;
+    const float receiverDepth = lightNdc.z - shadow.DepthBiasTexels * texel;
+    // Texels of penumbra per unit of normalized depth separation.
+    const float penumbraScale = 2.0 * shadow.SunTanAngularRadius * cascadeData.DepthRange / cascadeData.WorldUnitsPerTexel;
+
+    // Blocker search over the largest penumbra a caster between the light and this receiver could produce.
+    const float searchRadius = clamp(receiverDepth * penumbraScale, 1.0, shadow.MaxPenumbraTexels);
+    float blockerDepthSum = 0.0;
+    float blockerCount = 0.0;
 
     [unroll]
-    for (int y = -1; y <= 1; y++)
+    for (uint i = 0; i < SHADOW_BLOCKER_SAMPLES; i++)
     {
-        [unroll]
-        for (int x = -1; x <= 1; x++)
+        const float2 offset = VogelDiskSample(i, SHADOW_BLOCKER_SAMPLES, rotation) * searchRadius * texel;
+        const float storedDepth = shadowMap.SampleLevel(pointSampler, float3(uv + offset, cascade), 0);
+        if (storedDepth < receiverDepth)
         {
-            const float3 sampleUv = float3(uv + float2(x, y) * shadow.DirectionalInvMapSize, cascade);
-            const float storedDepth = shadowMap.SampleLevel(shadowSampler, sampleUv, 0);
-            visibleSamples += compareDepth <= storedDepth ? 1.0 : 0.0;
+            blockerDepthSum += storedDepth;
+            blockerCount += 1.0;
         }
     }
 
-    visibility = visibleSamples / 9.0;
+    if (blockerCount == 0.0)
+        return true;
+
+    const float blockerDepth = blockerDepthSum / blockerCount;
+    const float penumbra = clamp((receiverDepth - blockerDepth) * penumbraScale, 1.0, shadow.MaxPenumbraTexels);
+
+    float visible = 0.0;
+
+    [unroll]
+    for (uint j = 0; j < SHADOW_FILTER_SAMPLES; j++)
+    {
+        const float2 offset = VogelDiskSample(j, SHADOW_FILTER_SAMPLES, rotation) * penumbra * texel;
+        visible += shadowMap.SampleCmpLevelZero(comparisonSampler, float3(uv + offset, cascade), receiverDepth);
+    }
+
+    visibility = visible / float(SHADOW_FILTER_SAMPLES);
     return true;
 }
 
-float DirectionalShadow(const ShadowData shadow, const float viewDepth, const float3 worldPosition, const float3 N, const float3 L)
+// `rotation` is a per-pixel random angle in [0, 2pi) that rotates the filter disks; temporal anti-aliasing
+// resolves the resulting noise.
+float DirectionalShadow(
+    const ShadowData shadow, const float viewDepth, const float3 worldPosition, const float3 N, const float3 L, const float rotation
+)
 {
     if (viewDepth <= 0.0 || viewDepth > shadow.ShadowDistance)
         return 1.0;
@@ -122,12 +175,12 @@ float DirectionalShadow(const ShadowData shadow, const float viewDepth, const fl
         cascade++;
 
     float visibility = 1.0;
-    bool valid = SampleDirectionalCascade(shadow, cascade, worldPosition, N, L, visibility);
+    bool valid = SampleDirectionalCascade(shadow, cascade, worldPosition, N, L, rotation, visibility);
 
     while (!valid && cascade + 1 < SHADOW_CASCADE_COUNT)
     {
         cascade++;
-        valid = SampleDirectionalCascade(shadow, cascade, worldPosition, N, L, visibility);
+        valid = SampleDirectionalCascade(shadow, cascade, worldPosition, N, L, rotation, visibility);
     }
 
     if (!valid)
@@ -140,7 +193,7 @@ float DirectionalShadow(const ShadowData shadow, const float viewDepth, const fl
         if (viewDepth >= cascadeData.TransitionStart)
         {
             float nextVisibility = 1.0;
-            if (SampleDirectionalCascade(shadow, cascade + 1, worldPosition, N, L, nextVisibility))
+            if (SampleDirectionalCascade(shadow, cascade + 1, worldPosition, N, L, rotation, nextVisibility))
             {
                 const float range = max(cascadeData.SplitDistance - cascadeData.TransitionStart, 1e-4);
                 visibility = lerp(visibility, nextVisibility, saturate((viewDepth - cascadeData.TransitionStart) / range));
@@ -151,12 +204,13 @@ float DirectionalShadow(const ShadowData shadow, const float viewDepth, const fl
     return visibility;
 }
 
-static const float3 s_PointShadowOffsets[8] = {
-    float3(1.0, 1.0, 1.0),  float3(1.0, -1.0, -1.0), float3(-1.0, 1.0, -1.0), float3(-1.0, -1.0, 1.0),
-    float3(1.0, 1.0, -1.0), float3(1.0, -1.0, 1.0),  float3(-1.0, 1.0, 1.0),  float3(-1.0, -1.0, -1.0),
-};
+static const uint POINT_SHADOW_SAMPLES = 12;
 
-float PointShadow(const ShadowData shadow, const PointLight light, const uint index, const float3 worldPosition, const float3 N, const float3 L)
+// Filtered cube shadow: comparison taps on a disk perpendicular to the light direction.
+float PointShadow(
+    const ShadowData shadow, const PointLight light, const uint index, const float3 worldPosition, const float3 N, const float3 L,
+    const float rotation
+)
 {
     if (index >= shadow.PointShadowLightCount)
         return 1.0;
@@ -173,19 +227,26 @@ float PointShadow(const ShadowData shadow, const PointLight light, const uint in
     const float compareDepth = length(fragmentToLight) / range - shadow.DepthBiasTexels * texelWorldSize / range;
 
     TextureCubeArray<float> shadowMap = ResourceDescriptorHeap[shadow.PointShadowMapIndex];
-    SamplerState shadowSampler = SamplerDescriptorHeap[shadow.PointShadowSamplerIndex];
+    SamplerComparisonState comparisonSampler = SamplerDescriptorHeap[shadow.ComparisonSamplerIndex];
 
-    float visibleSamples = 0.0;
+    // Basis of the disk around the lookup direction.
+    const float3 direction = normalize(fragmentToLight);
+    const float3 up = abs(direction.y) < 0.99 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0);
+    const float3 tangent = normalize(cross(up, direction));
+    const float3 bitangent = cross(direction, tangent);
+    const float filterRadius = 1.5 * texelWorldSize;
+
+    float visible = 0.0;
 
     [unroll]
-    for (uint tap = 0; tap < 8; tap++)
+    for (uint tap = 0; tap < POINT_SHADOW_SAMPLES; tap++)
     {
-        const float3 tapDirection = fragmentToLight + s_PointShadowOffsets[tap] * texelWorldSize;
-        const float storedDepth = shadowMap.SampleLevel(shadowSampler, float4(tapDirection, index), 0);
-        visibleSamples += compareDepth <= storedDepth ? 1.0 : 0.0;
+        const float2 disk = VogelDiskSample(tap, POINT_SHADOW_SAMPLES, rotation) * filterRadius;
+        const float3 tapDirection = fragmentToLight + tangent * disk.x + bitangent * disk.y;
+        visible += shadowMap.SampleCmpLevelZero(comparisonSampler, float4(tapDirection, index), compareDepth);
     }
 
-    return visibleSamples / 8.0;
+    return visible / float(POINT_SHADOW_SAMPLES);
 }
 
 #endif
