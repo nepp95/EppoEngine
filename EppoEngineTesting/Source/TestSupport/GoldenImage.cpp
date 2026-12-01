@@ -11,7 +11,10 @@
 #include <algorithm>
 #include <cstdlib>
 #include <format>
+#include <fstream>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace Eppo::Testing
@@ -44,6 +47,20 @@ namespace Eppo::Testing
 
             stbi_image_free(pixels);
             return image;
+        }
+
+        // A checkout without `git lfs pull` holds small text pointers in place of the reference PNGs.
+        [[nodiscard]] auto IsGitLfsPointer(const std::filesystem::path& path) -> bool
+        {
+            constexpr std::string_view header = "version https://git-lfs";
+
+            std::ifstream file(path, std::ios::binary);
+            if (!file)
+                return false;
+
+            std::string start(header.size(), '\0');
+            file.read(start.data(), static_cast<std::streamsize>(start.size()));
+            return file.gcount() == static_cast<std::streamsize>(header.size()) && start == header;
         }
 
         [[nodiscard]] auto IsUpdateRequested() -> bool
@@ -90,7 +107,22 @@ namespace Eppo::Testing
         const auto reference = LoadReference(referencePath);
         if (!reference)
         {
-            ADD_FAILURE() << "missing reference image '" << referencePath.string() << "'; run with EPPO_GOLDEN_UPDATE=1 to create it.";
+            // Only suggest regenerating when there is nothing to lose: an LFS pointer or an unreadable file stands in for a
+            // real, tracked reference that an update would overwrite.
+            if (IsGitLfsPointer(referencePath))
+            {
+                ADD_FAILURE() << "reference image '" << referencePath.string()
+                              << "' is a Git LFS pointer, not a PNG; run `git lfs pull` to fetch the real reference.";
+            }
+            else if (std::filesystem::exists(referencePath))
+            {
+                ADD_FAILURE() << "could not decode reference image '" << referencePath.string() << "'.";
+            }
+            else
+            {
+                ADD_FAILURE() << "missing reference image '" << referencePath.string() << "'; run with EPPO_GOLDEN_UPDATE=1 to create it.";
+            }
+
             return;
         }
 
