@@ -4,10 +4,9 @@ Every native↔managed call the C# side makes crosses four coordinated edits. Mi
 the registration-table entry and the name resolves to a **null function pointer**
 at call time (not a compile or load error), so this is the classic footgun.
 
-Conventions (see the `eppo-scripting-integration` skill): structs are passed by
-pointer, the entity UUID is the first argument, and the live scene is resolved
-through `ScriptEngine`'s scene context. `InternalCalls.cs` is the sole unsafe hub
-on the managed side.
+Conventions: structs are passed by pointer, the entity UUID is the first argument,
+and the live scene is resolved through `ScriptEngine`'s scene context.
+`InternalCalls.cs` is the sole unsafe hub on the managed side.
 
 ## The four edits
 

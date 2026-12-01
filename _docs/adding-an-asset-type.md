@@ -3,7 +3,10 @@
 An asset type = an entry in the `AssetType` enum plus a `Ref<Asset>` subclass the
 importer produces. On this branch assets also have a **packed** form that ships
 inside `Game.eppak` for the standalone runtime, so a fully runtime-shippable type
-touches the pack path too. Grep the named symbols; line numbers drift.
+touches the pack path too. A packed payload is just the bytes the type's importer
+expects; the container tags each one with its `AssetType`, so there is no
+per-payload magic to bump unless you add one. Grep the named symbols; line numbers
+drift.
 
 ## Engine — editor/loose path (`EppoEngine/Source/Asset`)
 
@@ -31,20 +34,23 @@ touches the pack path too. Grep the named symbols; line numbers drift.
 Skip this entire section for editor-only asset types. Scenes are the reference
 implementation.
 
-5. **`PackFormat.h`** — add a per-asset `FormatId` (four-char magic + version) and
-   a `case` in `PayloadFormat` returning it. `std::nullopt` means "not packable
-   yet"; the exporter uses this to decide what it can pack.
+5. **`PackFormat.h`** — optional: if the payload must identify itself (it will be
+   parsed standalone, or its layout can change), add an `inline constexpr FormatId`
+   constant next to `Package`/`Shader` and write its magic+version at the front of
+   the payload. `Scene` and `Mesh` are declared there but nothing reads them yet —
+   `GameData` only checks `Package` and `Shader`. Editor-only types skip this.
 
-6. **`AssetImporter`** — add `ImportPackedXxx(handle, BufferReader&)` and register
-   it in `s_AssetImportPackedFns`. This is the `AssetImporter::ImportAsset(handle,
-   type, reader)` overload the runtime's asset manager calls; a missing entry logs
-   and returns null.
+6. **`AssetImporter`** — add `ImportPackedXxx(AssetHandle, const AssetMetadata&,
+   Buffer payload)` and register it in `s_AssetImportPackedFns`. This is the
+   `AssetImporter::ImportPackedAsset` overload that `AssetManager` calls from the
+   packed path; a missing entry logs and returns null.
 
-7. **The asset's binary (de)serializer** — the payload written by the exporter
-   must be readable by step 6. `Scene` does this with
-   `SceneSerializer::Serialize/Deserialize(BufferWriter&/BufferReader&)` guarded
-   by `PackFormat::Scene` magic+version. New types need an equivalent using
-   `Core/BufferReader`/`BufferWriter`.
+7. **The asset's own decoder** — the payload written by the exporter must be
+   readable by step 6. For scenes there is nothing extra to write: the payload is
+   the `.epscene` file's bytes and `SceneSerializer::Deserialize(const Buffer&)`
+   parses it as JSON. New types need whatever decoder matches what
+   `ProjectExporter` put in `PackedAssetData::Payload` (`Core/Buffer` helpers,
+   a file format, …).
 
 8. **`ProjectExporter::Export`** (`Project/ProjectExporter.cpp`) — the pack loop
    currently filters to `AssetType::Scene` (`if (metadata.Type != AssetType::Scene
