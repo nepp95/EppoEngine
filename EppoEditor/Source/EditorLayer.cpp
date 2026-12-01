@@ -30,7 +30,8 @@ namespace Eppo
         m_PanelManager->AddPanel<ContentBrowserPanel>(CONTENT_BROWSER_PANEL, true);
         m_PanelManager->AddPanel<LogPanel>(LOG_PANEL, true);
         m_PanelManager->AddPanel<SceneSettingsPanel>(SCENE_SETTINGS_PANEL, true);
-        m_PanelManager->AddPanel<GpuMemoryPanel>(GPU_MEMORY_PANEL, false);
+        if constexpr (GpuMemoryTracker::IsEnabled)
+            m_PanelManager->AddPanel<GpuMemoryPanel>(GPU_MEMORY_PANEL, false);
 
         // Route scene opening through EditorLayer so scripting is rebuilt and the
         // editor/active scene bookkeeping stays authoritative.
@@ -286,7 +287,8 @@ namespace Eppo
                 if (ImGui::MenuItem("Content Browser", nullptr, m_PanelManager->IsPanelOpen(CONTENT_BROWSER_PANEL)))
                     m_PanelManager->TogglePanel(CONTENT_BROWSER_PANEL);
 
-                if (ImGui::MenuItem("GPU Memory", nullptr, m_PanelManager->IsPanelOpen(GPU_MEMORY_PANEL)))
+                if (GpuMemoryTracker::IsEnabled &&
+                    ImGui::MenuItem("GPU Memory", nullptr, m_PanelManager->IsPanelOpen(GPU_MEMORY_PANEL)))
                     m_PanelManager->TogglePanel(GPU_MEMORY_PANEL);
 
                 if (ImGui::MenuItem("Log", nullptr, m_PanelManager->IsPanelOpen(LOG_PANEL)))

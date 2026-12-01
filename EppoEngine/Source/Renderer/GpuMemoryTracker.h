@@ -35,13 +35,17 @@ namespace Eppo
         std::vector<GpuMemoryEntry> LargestTextures;
     };
 
-    // Keeps track of the GPU resources the engine creates so the editor can show how much memory they use.
+    // Debug tool: keeps track of the GPU resources the engine creates so the editor can show how much memory they use.
+    // Compiled out of Dist builds, where Track() just passes the handle through and CollectStats() reports nothing.
     //
     // The tracker holds a reference to each resource and lets go of it once it holds the last one, which happens in
     // Prune() at the end of every frame. Clear() must run before the device is destroyed.
     class GpuMemoryTracker
     {
     public:
+#if !defined(EP_DIST)
+        static constexpr bool IsEnabled = true;
+
         static auto Track(const nvrhi::BufferHandle& buffer) -> const nvrhi::BufferHandle&;
         static auto Track(const nvrhi::TextureHandle& texture) -> const nvrhi::TextureHandle&;
         static auto Track(const nvrhi::CommandListHandle& commandList) -> const nvrhi::CommandListHandle&;
@@ -52,13 +56,27 @@ namespace Eppo
 
         // Must not run while a tracked command list is being recorded on another thread.
         [[nodiscard]] static auto CollectStats(size_t largestCount = 10) -> GpuMemoryStats;
+#else
+        static constexpr bool IsEnabled = false;
+
+        static auto Track(const nvrhi::BufferHandle& buffer) -> const nvrhi::BufferHandle& { return buffer; }
+        static auto Track(const nvrhi::TextureHandle& texture) -> const nvrhi::TextureHandle& { return texture; }
+        static auto Track(const nvrhi::CommandListHandle& commandList) -> const nvrhi::CommandListHandle& { return commandList; }
+
+        static auto Prune() -> void {}
+        static auto Clear() -> void {}
+
+        [[nodiscard]] static auto CollectStats(size_t = 10) -> GpuMemoryStats { return {}; }
+#endif
 
         [[nodiscard]] static auto EstimateTextureSize(const nvrhi::TextureDesc& desc) -> uint64_t;
 
+#if !defined(EP_DIST)
     private:
         static std::mutex s_Mutex;
         static std::vector<nvrhi::BufferHandle> s_Buffers;
         static std::vector<nvrhi::TextureHandle> s_Textures;
         static std::vector<nvrhi::CommandListHandle> s_CommandLists;
+#endif
     };
 }

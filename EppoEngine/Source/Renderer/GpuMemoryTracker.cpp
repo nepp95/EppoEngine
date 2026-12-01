@@ -5,6 +5,7 @@
 
 namespace Eppo
 {
+#if !defined(EP_DIST)
     std::mutex GpuMemoryTracker::s_Mutex;
     std::vector<nvrhi::BufferHandle> GpuMemoryTracker::s_Buffers;
     std::vector<nvrhi::TextureHandle> GpuMemoryTracker::s_Textures;
@@ -141,6 +142,8 @@ namespace Eppo
 
         return stats;
     }
+
+#endif
 
     auto GpuMemoryTracker::EstimateTextureSize(const nvrhi::TextureDesc& desc) -> uint64_t
     {

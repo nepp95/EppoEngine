@@ -9,6 +9,10 @@ namespace Eppo
 {
     namespace
     {
+        // Use D3D12 Enhanced Barriers when the GPU supports them. Set to false to fall back to legacy resource
+        // barriers, e.g. to rule them out when chasing synchronization issues.
+        constexpr bool s_EnableEnhancedBarriers = true;
+
         auto SelectHardwareAdapter(IDXGIFactory6* factory, IDXGIAdapter1** outAdapter) -> void
         {
             *outAdapter = nullptr;
@@ -137,14 +141,14 @@ namespace Eppo
             .pComputeCommandQueue = m_ComputeQueue.Get(),
             .pCopyCommandQueue = m_TransferQueue.Get(),
             .enableHeapDirectlyIndexed = true,
-            .enableEnhancedBarriers = m_Params.EnableDX12EnhancedBarriers,
+            .enableEnhancedBarriers = s_EnableEnhancedBarriers,
         };
 
         m_Device = nvrhi::d3d12::createDevice(deviceDesc);
         Log::Info(
             "D3D12 enhanced barriers: {}",
             m_Device->queryFeatureSupport(nvrhi::Feature::EnhancedBarriers) ? "enabled"
-            : m_Params.EnableDX12EnhancedBarriers                           ? "not supported, using legacy barriers"
+            : s_EnableEnhancedBarriers                                      ? "not supported, using legacy barriers"
                                                                             : "disabled, using legacy barriers"
         );
 

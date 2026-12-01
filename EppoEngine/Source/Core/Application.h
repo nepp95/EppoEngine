@@ -42,9 +42,6 @@ namespace Eppo
         bool Decorated = true;
         bool EnableImGui = true;
 
-        // DX12 only, see DeviceParams::EnableDX12EnhancedBarriers.
-        bool EnableDX12EnhancedBarriers = true;
-
         // Supplied by a deployed runtime from its game package. Empty in the editor and tests, which
         // compile the engine shaders from Resources/Shaders instead.
         std::map<std::string, std::string> PackedShaders;

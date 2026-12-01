@@ -44,6 +44,9 @@ namespace
 
 TEST(Core, GpuMemoryTracker_PruneReleasesBuffersNoLongerReferenced)
 {
+    if constexpr (!GpuMemoryTracker::IsEnabled)
+        GTEST_SKIP() << "GPU memory tracking is compiled out of Dist builds";
+
     GpuMemoryTracker::Clear();
 
     bool keptDestroyed = false;
@@ -71,6 +74,9 @@ TEST(Core, GpuMemoryTracker_PruneReleasesBuffersNoLongerReferenced)
 
 TEST(Core, GpuMemoryTracker_ListsLargestBuffersFirst)
 {
+    if constexpr (!GpuMemoryTracker::IsEnabled)
+        GTEST_SKIP() << "GPU memory tracking is compiled out of Dist builds";
+
     GpuMemoryTracker::Clear();
 
     bool destroyed[3] = {};
@@ -149,6 +155,9 @@ TEST(Core, GpuMemoryTracker_EstimatesBlockCompressedAnd3DTextures)
 
 TEST(Renderer, GpuMemoryTracker_ReportsLiveBuffersAndPrunesReleasedOnes)
 {
+    if constexpr (!GpuMemoryTracker::IsEnabled)
+        GTEST_SKIP() << "GPU memory tracking is compiled out of Dist builds";
+
     if (!Testing::AppHarness::IsAvailable())
         return;
 

@@ -74,10 +74,6 @@ namespace Eppo
         bool EnableComputeQueue = true;
         bool EnableTransferQueue = false;
 
-        // DX12 only: use D3D12 Enhanced Barriers when the GPU supports them. Turn off to fall back to legacy
-        // resource barriers, e.g. to rule them out when chasing synchronization issues.
-        bool EnableDX12EnhancedBarriers = true;
-
         std::vector<const char*> RequiredVulkanInstanceExtensions;
     };
 

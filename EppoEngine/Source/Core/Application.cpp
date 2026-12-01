@@ -38,7 +38,6 @@ namespace Eppo
         const DeviceParams deviceParams{
             .API = m_Params.RendererAPI,
             .VSync = m_Params.VSync,
-            .EnableDX12EnhancedBarriers = m_Params.EnableDX12EnhancedBarriers,
         };
 
         m_DeviceManager = DeviceManager::Create(m_Window, deviceParams);
