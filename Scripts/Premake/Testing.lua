@@ -11,6 +11,7 @@ local suites = {
     { "CoreGraphical", "graphical" },
     { "ProjectExport", "graphical" },
     { "Renderer", "graphical" },
+    { "GoldenImage", "graphical" },
 }
 
 local function CTestPath(value)

@@ -256,6 +256,17 @@ jobs:
         shell: pwsh
         run: msbuild EppoEngine.slnx /restore /t:EppoEngineTesting /p:Configuration=${{ matrix.configuration }} /p:Platform=x64 /v:minimal
 
+      # EppoScreenshot needs a GPU to run, but building it keeps the tool from silently rotting.
+      - name: Build screenshot tool on Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        run: ninja EppoScreenshot_${{ matrix.configuration }}_x64
+
+      - name: Build screenshot tool on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: msbuild EppoEngine.slnx /restore /t:EppoScreenshot /p:Configuration=${{ matrix.configuration }} /p:Platform=x64 /v:minimal
+
       - name: Run tests
         run: >-
           ctest
