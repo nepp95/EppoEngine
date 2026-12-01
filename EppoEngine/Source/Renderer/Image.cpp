@@ -6,6 +6,10 @@
 #include "Renderer/DeviceManager.h"
 #include "Renderer/GpuMemoryTracker.h"
 #include "Renderer/Renderer.h"
+#include "Renderer/TextureCache.h"
+#include "Renderer/TextureCompression.h"
+
+#include <chrono>
 
 #include <stb_image.h>
 #include <stb_image_resize2.h>
@@ -366,11 +370,12 @@ namespace Eppo
         auto result = CreateRef<TaskResult<ImageTaskResult>>();
 
         image->m_LoadTaskId = threadPool->QueueTask(
-            [result, taskSource, mipMode = spec.MipMode]()
+            [result, taskSource, format = spec.ImageFormat, mipMode = spec.MipMode, debugName = spec.DebugName]()
             {
                 ImageTaskResult taskResult;
-                DecodeImageData(taskSource, mipMode, taskResult);
-                result->emplace(std::move(taskResult));
+                LoadImageData(taskSource, format, mipMode, debugName, taskResult);
+                if (!taskResult.Mips.empty())
+                    result->emplace(std::move(taskResult));
             },
             [image, result, taskSource, cmdList](const TaskStatus status) mutable
             {
@@ -390,8 +395,7 @@ namespace Eppo
                         image->m_Specification.Width = image->m_Width;
                         image->m_Specification.Height = image->m_Height;
                         image->m_Specification.MipLevels = static_cast<uint32_t>(taskResult.Mips.size());
-                        if (image->m_Specification.ImageFormat == nvrhi::Format::UNKNOWN)
-                            image->m_Specification.ImageFormat = image->SelectFormat(taskResult.Channels, taskResult.IsHdr);
+                        image->m_Specification.ImageFormat = taskResult.Format;
 
                         const auto device = DeviceManager::Get()->GetDevice();
                         const nvrhi::TextureDesc textureDesc{
@@ -434,45 +438,112 @@ namespace Eppo
         return image;
     }
 
-    auto Image::DecodeImageData(const ImageSource& source, const MipGenerationMode mipMode, ImageTaskResult& result) -> void
+    auto Image::LoadImageData(
+        const ImageSource& source, const nvrhi::Format requestedFormat, const MipGenerationMode mipMode, const std::string& debugName,
+        ImageTaskResult& result
+    ) -> void
     {
-        EP_PROFILE_FN("Image::DecodeImageData");
+        EP_PROFILE_FN("Image::LoadImageData");
 
         const auto* path = std::get_if<std::filesystem::path>(&source);
         const auto* buffer = std::get_if<Buffer>(&source);
         EP_ASSERT(path || buffer);
+
+        // Read the encoded file up front: the cache key hashes these bytes, and stb decodes from memory either way.
+        std::vector<char> fileBytes;
+        Buffer encoded;
+        if (path)
+        {
+            fileBytes = FS::ReadBytes(*path);
+            encoded = Buffer(reinterpret_cast<uint8_t*>(fileBytes.data()), fileBytes.size());
+        }
+        else
+        {
+            encoded = *buffer;
+        }
+
+        if (encoded.Data == nullptr || encoded.Size == 0)
+        {
+            Log::Error("Failed to read image '{}'", debugName);
+            return;
+        }
+
+        if (!TextureCompression::IsBlockCompressed(requestedFormat))
+        {
+            if (DecodeImageData(encoded, mipMode, result))
+                result.Format = requestedFormat != nvrhi::Format::UNKNOWN ? requestedFormat : SelectFormat(result.Channels, result.IsHdr);
+            return;
+        }
+
+        EP_ASSERT(TextureCompression::IsEncodable(requestedFormat), "Image requested a BC format the encoder does not support!");
+
+        // HDR sources are not compressed (no BC6H encoder): keep the float, single-mip path.
+        if (stbi_is_hdr_from_memory(encoded.Data, static_cast<int>(encoded.Size)) != 0)
+        {
+            if (DecodeImageData(encoded, MipGenerationMode::None, result))
+                result.Format = SelectFormat(result.Channels, true);
+            return;
+        }
+
+        const bool cacheEnabled = TextureCache::IsEnabled();
+        const uint64_t cacheKey =
+            cacheEnabled ? TextureCache::ComputeKey(std::span<const uint8_t>(encoded.Data, encoded.Size), requestedFormat, mipMode) : 0;
+        if (cacheEnabled && TextureCache::TryLoad(cacheKey, result))
+            return;
+
+        if (!DecodeImageData(encoded, mipMode, result))
+            return;
+
+        const nvrhi::Format fallbackFormat = TextureCompression::GetUncompressedFallback(requestedFormat);
+
+        // Encoding is too slow to repeat on every load, so without a cache to keep the result the texture stays uncompressed.
+        if (!cacheEnabled)
+        {
+            result.Format = fallbackFormat;
+            return;
+        }
+
+        const ImageMipData& topMip = result.Mips.front();
+        if (!TextureCompression::CanCompress(topMip.Width, topMip.Height))
+        {
+            Log::Warn("Image '{}' is {}x{}, not a multiple of 4; loading it uncompressed.", debugName, topMip.Width, topMip.Height);
+            result.Format = fallbackFormat;
+            return;
+        }
+
+        const auto encodeStart = std::chrono::steady_clock::now();
+        result = TextureCompression::CompressMipChain(result, requestedFormat);
+        const auto encodeMilliseconds =
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - encodeStart).count();
+
+        TextureCache::Store(cacheKey, result);
+        Log::Info(
+            "Compressed image '{}' ({}x{}, {} mips) to {} in {} ms", debugName, result.Mips.front().Width, result.Mips.front().Height,
+            result.Mips.size(), nvrhi::getFormatInfo(requestedFormat).name, encodeMilliseconds
+        );
+    }
+
+    auto Image::DecodeImageData(const Buffer& encoded, const MipGenerationMode mipMode, ImageTaskResult& result) -> bool
+    {
+        EP_PROFILE_FN("Image::DecodeImageData");
 
         int width = 0;
         int height = 0;
         int channels = 0;
         void* decodedData = nullptr;
 
-        bool isHdr = false;
-        if (buffer)
-            isHdr = stbi_is_hdr_from_memory(buffer->Data, static_cast<int>(buffer->Size));
-        else if (path)
-            isHdr = stbi_is_hdr(path->string().c_str());
-
+        const bool isHdr = stbi_is_hdr_from_memory(encoded.Data, static_cast<int>(encoded.Size)) != 0;
         if (isHdr)
-        {
-            if (buffer)
-                decodedData =
-                    stbi_loadf_from_memory(buffer->Data, static_cast<int>(buffer->Size), &width, &height, &channels, STBI_rgb_alpha);
-            else if (path)
-                decodedData = stbi_loadf(path->string().c_str(), &width, &height, &channels, STBI_rgb_alpha);
-            channels = 4;
-        }
+            decodedData = stbi_loadf_from_memory(encoded.Data, static_cast<int>(encoded.Size), &width, &height, &channels, STBI_rgb_alpha);
         else
-        {
-            if (buffer)
-                decodedData =
-                    stbi_load_from_memory(buffer->Data, static_cast<int>(buffer->Size), &width, &height, &channels, STBI_rgb_alpha);
-            else if (path)
-                decodedData = stbi_load(path->string().c_str(), &width, &height, &channels, STBI_rgb_alpha);
-            channels = 4;
-        }
+            decodedData = stbi_load_from_memory(encoded.Data, static_cast<int>(encoded.Size), &width, &height, &channels, STBI_rgb_alpha);
+        channels = 4;
 
-        EP_ASSERT(decodedData);
+        if (!decodedData)
+        {
+            Log::Error("Failed to decode image: {}", stbi_failure_reason());
+            return false;
+        }
 
         const uint64_t pixelSize = isHdr ? sizeof(float) : sizeof(uint8_t);
         Buffer pixels = Buffer::Copy(
@@ -491,7 +562,8 @@ namespace Eppo
         );
         result.Channels = static_cast<uint32_t>(channels);
         result.IsHdr = isHdr;
-        GenerateMipChain(result, mipMode);
+        GenerateMipChain(result, isHdr ? MipGenerationMode::None : mipMode);
+        return true;
     }
 
     auto Image::SelectFormat(const uint32_t channels, const bool isHdr) -> nvrhi::Format
@@ -513,63 +585,8 @@ namespace Eppo
         return format;
     }
 
-    constexpr auto Image::GetStride(const nvrhi::Format format) const -> uint32_t
+    auto Image::GetStride(const nvrhi::Format format) const -> uint32_t
     {
-        switch (format)
-        {
-            case nvrhi::Format::R8_UINT:
-            case nvrhi::Format::R8_SINT:
-            case nvrhi::Format::R8_UNORM:
-            case nvrhi::Format::R8_SNORM:
-                return m_Width;
-
-            case nvrhi::Format::R16_UINT:
-            case nvrhi::Format::R16_SINT:
-            case nvrhi::Format::R16_UNORM:
-            case nvrhi::Format::R16_SNORM:
-            case nvrhi::Format::R16_FLOAT:
-            case nvrhi::Format::RG8_UINT:
-            case nvrhi::Format::RG8_SINT:
-            case nvrhi::Format::RG8_UNORM:
-            case nvrhi::Format::RG8_SNORM:
-                return m_Width * 2;
-
-            case nvrhi::Format::R32_UINT:
-            case nvrhi::Format::R32_SINT:
-            case nvrhi::Format::R32_FLOAT:
-            case nvrhi::Format::RG16_UINT:
-            case nvrhi::Format::RG16_SINT:
-            case nvrhi::Format::RG16_UNORM:
-            case nvrhi::Format::RG16_SNORM:
-            case nvrhi::Format::RG16_FLOAT:
-            case nvrhi::Format::RGBA8_UINT:
-            case nvrhi::Format::RGBA8_SINT:
-            case nvrhi::Format::RGBA8_UNORM:
-            case nvrhi::Format::RGBA8_SNORM:
-            case nvrhi::Format::SRGBA8_UNORM:
-            case nvrhi::Format::BGRA8_UNORM:
-            case nvrhi::Format::SBGRA8_UNORM:
-            case nvrhi::Format::R11G11B10_FLOAT:
-            case nvrhi::Format::R10G10B10A2_UNORM:
-                return m_Width * 4;
-
-            case nvrhi::Format::RG32_UINT:
-            case nvrhi::Format::RG32_SINT:
-            case nvrhi::Format::RG32_FLOAT:
-            case nvrhi::Format::RGBA16_UINT:
-            case nvrhi::Format::RGBA16_SINT:
-            case nvrhi::Format::RGBA16_UNORM:
-            case nvrhi::Format::RGBA16_SNORM:
-            case nvrhi::Format::RGBA16_FLOAT:
-                return m_Width * 8;
-
-            case nvrhi::Format::RGBA32_UINT:
-            case nvrhi::Format::RGBA32_SINT:
-            case nvrhi::Format::RGBA32_FLOAT:
-                return m_Width * 16;
-
-            default:
-                return 0;
-        }
+        return TextureCompression::GetRowPitch(format, m_Width);
     }
 }

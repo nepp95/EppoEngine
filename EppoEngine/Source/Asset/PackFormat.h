@@ -24,4 +24,6 @@ namespace Eppo::PackFormat
     // Per-asset payloads
     inline constexpr FormatId Mesh{ .Magic = MakeMagic('E', 'M', 'S', 'H'), .Version = 1 };
     inline constexpr FormatId Scene{ .Magic = MakeMagic('E', 'S', 'C', 'N'), .Version = 1 };
+    // Block-compressed mip chain (texture cache files today, packed textures later).
+    inline constexpr FormatId Texture{ .Magic = MakeMagic('E', 'T', 'E', 'X'), .Version = 1 };
 }

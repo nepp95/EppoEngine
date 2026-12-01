@@ -70,7 +70,9 @@ MaterialInputs EvaluateMaterial(
 
     if (HasMaterialTexture(material, MATERIAL_TEXTURE_NORMAL))
     {
-        float3 tangentNormal = SampleMaterialTexture(material, MATERIAL_TEXTURE_NORMAL, uv).rgb * 2.0 - 1.0;
+        // Only X/Y are read (BC5 stores two channels); Z is rebuilt from the unit-length constraint.
+        const float2 tangentXY = SampleMaterialTexture(material, MATERIAL_TEXTURE_NORMAL, uv).rg * 2.0 - 1.0;
+        float3 tangentNormal = float3(tangentXY, sqrt(saturate(1.0 - dot(tangentXY, tangentXY))));
         tangentNormal.xy *= material.NormalScale;
 
         float3 T = vertexTangent.xyz;

@@ -1,0 +1,13 @@
+{
+  "name": "bc7enc-rdo",
+  "version-date": "2021-07-21",
+  "description": "BC1-5 (rgbcx) and BC7 (bc7enc) block encoders and decoders by Richard Geldreich, Jr.",
+  "homepage": "https://github.com/richgel999/bc7enc_rdo",
+  "license": "MIT OR Unlicense",
+  "dependencies": [
+    {
+      "name": "vcpkg-cmake",
+      "host": true
+    }
+  ]
+}

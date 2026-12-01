@@ -33,24 +33,24 @@ Dependencies = {
     },
     VulkanDxcompiler = vulkanSdk .. "/Bin/dxcompiler.dll",
     WindowsDebugLinks = {
-        "box3dd", "efsw", "fmtd", "glfw3dll", "glm", "imguid", "ImGuiFileDialog", "imguizmo",
+        "bc7enc_rdo", "box3dd", "efsw", "fmtd", "glfw3dll", "glm", "imguid", "ImGuiFileDialog", "imguizmo",
         "nvrhi", "spdlogd", "spirv-cross-cored", "TracyClient",
         "DirectX-Guids", "DirectX-Headers", "d3d11", "d3d12", "dxcompilerd", "dxgi", "dxguid", "vulkan-1",
         "advapi32", "comdlg32", "gdi32", "ole32", "shell32", "user32", "uuid",
     },
     WindowsReleaseLinks = {
-        "box3d", "efsw", "fmt", "glfw3dll", "glm", "imgui", "ImGuiFileDialog", "imguizmo",
+        "bc7enc_rdo", "box3d", "efsw", "fmt", "glfw3dll", "glm", "imgui", "ImGuiFileDialog", "imguizmo",
         "nvrhi", "spdlog", "spirv-cross-core", "TracyClient",
         "DirectX-Guids", "DirectX-Headers", "d3d11", "d3d12", "dxcompiler", "dxgi", "dxguid", "vulkan-1",
         "advapi32", "comdlg32", "gdi32", "ole32", "shell32", "user32", "uuid",
     },
     LinuxDebugLinks = {
-        "box3dd", "efsw", "ImGuiFileDialog", "imguizmo", "imguid", "glfw3",
+        "bc7enc_rdo", "box3dd", "efsw", "ImGuiFileDialog", "imguizmo", "imguid", "glfw3",
         "nvrhi", "spdlogd", "fmtd", "TracyClient", "spirv-cross-core", "dxcompiler", "vulkan",
         "X11", "Xrandr", "Xinerama", "Xcursor", "Xi", "pthread", "dl", "rt", "m",
     },
     LinuxReleaseLinks = {
-        "box3d", "efsw", "ImGuiFileDialog", "imguizmo", "imgui", "glfw3",
+        "bc7enc_rdo", "box3d", "efsw", "ImGuiFileDialog", "imguizmo", "imgui", "glfw3",
         "nvrhi", "spdlog", "fmt", "TracyClient", "spirv-cross-core", "dxcompiler", "vulkan",
         "X11", "Xrandr", "Xinerama", "Xcursor", "Xi", "pthread", "dl", "rt", "m",
     },

@@ -645,10 +645,18 @@ namespace Eppo
             MipGenerationMode MipMode = MipGenerationMode::None;
         };
 
+        // Which kinds of slot sample each image; one glTF image can back several slots.
+        struct ImageUsage
+        {
+            bool Normal = false;
+            bool Color = false;
+            bool Data = false;
+        };
+
         // For every material, the glTF image backing each texture slot (-1 when unused).
         using MaterialImageIndices = std::array<int32_t, static_cast<size_t>(MaterialTextureSlot::Count)>;
 
-        std::unordered_map<uint32_t, ImageProperties> imageProperties;
+        std::unordered_map<uint32_t, ImageUsage> imageUsages;
         std::vector<MaterialImageIndices> materialImages(model.materials_count);
 
         for (uint32_t i = 0; i < model.materials_count; i++)
@@ -667,12 +675,38 @@ namespace Eppo
                 const auto imageIndex = static_cast<uint32_t>(model.textures[textureIndex].source);
                 images.at(slotIndex) = static_cast<int32_t>(imageIndex);
 
+                auto& usage = imageUsages[imageIndex];
                 if (slot == MaterialTextureSlot::Normal)
-                    imageProperties[imageIndex] = { .ImageFormat = nvrhi::Format::RGBA8_UNORM, .MipMode = MipGenerationMode::NormalMap };
+                    usage.Normal = true;
                 else if (IsColorTexture(slot))
-                    imageProperties[imageIndex] = { .ImageFormat = nvrhi::Format::SRGBA8_UNORM, .MipMode = MipGenerationMode::ColorSRGB };
+                    usage.Color = true;
                 else
-                    imageProperties[imageIndex] = { .ImageFormat = nvrhi::Format::RGBA8_UNORM, .MipMode = MipGenerationMode::Linear };
+                    usage.Data = true;
+            }
+        }
+
+        // Block-compressed targets; Image falls back to SRGBA8/RGBA8 when the texture cache is off or the size is odd.
+        // Normal maps keep only X/Y in BC5 and the shader rebuilds Z.
+        std::unordered_map<uint32_t, ImageProperties> imageProperties;
+        for (const auto& [imageIndex, usage] : imageUsages)
+        {
+            if (usage.Normal && !usage.Color && !usage.Data)
+            {
+                imageProperties[imageIndex] = { .ImageFormat = nvrhi::Format::BC5_UNORM, .MipMode = MipGenerationMode::NormalMap };
+            }
+            else if (usage.Normal)
+            {
+                // BC5 would drop the B/A channels the other slot reads; the shader ignores B for normals anyway.
+                Log::Warn("Mesh '{}': image {} is used as a normal map and another texture; storing it as BC7.", m_Name, imageIndex);
+                imageProperties[imageIndex] = { .ImageFormat = nvrhi::Format::BC7_UNORM, .MipMode = MipGenerationMode::Linear };
+            }
+            else if (usage.Color)
+            {
+                imageProperties[imageIndex] = { .ImageFormat = nvrhi::Format::BC7_UNORM_SRGB, .MipMode = MipGenerationMode::ColorSRGB };
+            }
+            else
+            {
+                imageProperties[imageIndex] = { .ImageFormat = nvrhi::Format::BC7_UNORM, .MipMode = MipGenerationMode::Linear };
             }
         }
 

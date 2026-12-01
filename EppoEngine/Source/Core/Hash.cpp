@@ -31,4 +31,17 @@ namespace Eppo
         byteswap64(hash, &hash);
         return hash;
     }
+
+    auto Hash::GenerateFnv(const std::span<const uint8_t> bytes, const uint64_t seed) -> uint64_t
+    {
+        constexpr uint64_t fnvPrime = 0x100000001b3;
+        uint64_t hash = seed;
+        for (const uint8_t byte : bytes)
+        {
+            hash ^= byte;
+            hash *= fnvPrime;
+        }
+
+        return hash;
+    }
 }

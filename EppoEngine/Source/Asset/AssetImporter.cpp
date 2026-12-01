@@ -73,8 +73,13 @@ namespace Eppo
             return nullptr;
         }
 
-        // Format left UNKNOWN so the source factory resolves it from the pixels.
-        const ImageSpecification spec{ .DebugName = metadata.Filepath.string() };
+        // Standalone textures have no known role, so they are treated as color. With the texture cache enabled
+        // they become BC7 with a full mip chain; otherwise SRGBA8. HDR sources ignore this and stay RGBA32F.
+        const ImageSpecification spec{
+            .ImageFormat = nvrhi::Format::BC7_UNORM_SRGB,
+            .MipMode = MipGenerationMode::ColorSRGB,
+            .DebugName = metadata.Filepath.string(),
+        };
         Ref<Image> image = Image::Create(spec, ImageSource{ path });
         image->Handle = handle;
 
