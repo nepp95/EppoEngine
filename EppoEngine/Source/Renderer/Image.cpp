@@ -2,8 +2,9 @@
 #include "Renderer/Image.h"
 
 #include "Core/Application.h"
-#include "Renderer/DeviceManager.h"
 #include "Renderer/DescriptorManager.h"
+#include "Renderer/DeviceManager.h"
+#include "Renderer/GpuMemoryTracker.h"
 #include "Renderer/Renderer.h"
 
 #include <stb_image.h>
@@ -134,7 +135,7 @@ namespace Eppo
             .keepInitialState = spec.AutomaticStateTracking,
         };
 
-        m_Texture = device->createTexture(textureDesc);
+        m_Texture = GpuMemoryTracker::Track(device->createTexture(textureDesc));
         m_MipLevels = m_Texture->getDesc().mipLevels;
         m_Stride = GetStride(m_Texture->getDesc().format);
         IsLoaded.store(true, std::memory_order_release);
@@ -369,7 +370,7 @@ namespace Eppo
                             .keepInitialState = image->m_Specification.AutomaticStateTracking,
                         };
 
-                        image->m_Texture = device->createTexture(textureDesc);
+                        image->m_Texture = GpuMemoryTracker::Track(device->createTexture(textureDesc));
                         image->m_MipLevels = image->m_Texture->getDesc().mipLevels;
                         image->m_Stride = image->GetStride(image->m_Texture->getDesc().format);
 

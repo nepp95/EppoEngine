@@ -2,6 +2,7 @@
 #include "Platform/DX12/DeviceManagerDX12.h"
 
 #include "Platform/DX12/DX12Swapchain.h"
+#include "Renderer/GpuMemoryTracker.h"
 #include "Renderer/GpuProfiler.h"
 
 namespace Eppo
@@ -102,6 +103,7 @@ namespace Eppo
     {
         WaitIdle();
         GpuProfiler::Shutdown();
+        GpuMemoryTracker::Clear();
 
         m_Renderer = nullptr;
         m_Swapchain = nullptr;
@@ -135,18 +137,18 @@ namespace Eppo
             .pComputeCommandQueue = m_ComputeQueue.Get(),
             .pCopyCommandQueue = m_TransferQueue.Get(),
             .enableHeapDirectlyIndexed = true,
+            .enableEnhancedBarriers = m_Params.EnableDX12EnhancedBarriers,
         };
 
-            .enableEnhancedBarriers = m_Params.EnableDX12EnhancedBarriers,
         m_Device = nvrhi::d3d12::createDevice(deviceDesc);
-
-        if (s_EnableValidationLayers)
         Log::Info(
             "D3D12 enhanced barriers: {}",
             m_Device->queryFeatureSupport(nvrhi::Feature::EnhancedBarriers) ? "enabled"
             : m_Params.EnableDX12EnhancedBarriers                           ? "not supported, using legacy barriers"
                                                                             : "disabled, using legacy barriers"
         );
+
+        if (s_EnableValidationLayers)
             m_ValidationLayer = nvrhi::validation::createValidationLayer(m_Device);
     }
 }

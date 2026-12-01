@@ -3,6 +3,7 @@
 
 #include "ImGui/ImGuiLayer.h"
 #include "Renderer/DeviceManager.h"
+#include "Renderer/GpuMemoryTracker.h"
 
 #include <GLFW/glfw3.h>
 #include <imgui_impl_glfw.h>
@@ -37,8 +38,8 @@ namespace Eppo
         const DeviceParams deviceParams{
             .API = m_Params.RendererAPI,
             .VSync = m_Params.VSync,
-        };
             .EnableDX12EnhancedBarriers = m_Params.EnableDX12EnhancedBarriers,
+        };
 
         m_DeviceManager = DeviceManager::Create(m_Window, deviceParams);
         m_DeviceManager->Init();
@@ -125,6 +126,7 @@ namespace Eppo
         }
 
         m_DeviceManager->GetDevice()->runGarbageCollection();
+        GpuMemoryTracker::Prune();
         EP_FRAME_MARK;
     }
 

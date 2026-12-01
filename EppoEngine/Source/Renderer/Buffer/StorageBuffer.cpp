@@ -2,6 +2,7 @@
 #include "Renderer/Buffer/StorageBuffer.h"
 
 #include "Renderer/DeviceManager.h"
+#include "Renderer/GpuMemoryTracker.h"
 
 namespace Eppo
 {
@@ -62,6 +63,6 @@ namespace Eppo
             .keepInitialState = true,
         };
 
-        m_Buffer = device->createBuffer(bufferDesc);
+        m_Buffer = GpuMemoryTracker::Track(device->createBuffer(bufferDesc));
     }
 }
