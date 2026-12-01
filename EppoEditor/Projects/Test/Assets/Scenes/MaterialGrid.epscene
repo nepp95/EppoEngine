@@ -1,0 +1,118 @@
+{
+    "Scene": {
+        "Version": 2,
+        "Name": "Material Grid",
+        "Handle": 16947839201328583452,
+        "Entities": [
+            {
+                "IDComponent": {
+                    "ID": 16947839201328583460
+                },
+                "MeshComponent": {
+                    "MeshHandle": 16947839201328583451
+                },
+                "TagComponent": {
+                    "Tag": "Material Grid"
+                },
+                "TransformComponent": {
+                    "Rotation": [
+                        0.0,
+                        0.0,
+                        0.0
+                    ],
+                    "Scale": [
+                        1.0,
+                        1.0,
+                        1.0
+                    ],
+                    "Translation": [
+                        0.0,
+                        0.0,
+                        0.0
+                    ]
+                }
+            },
+            {
+                "DirectionalLightComponent": {
+                    "AngularDiameter": 0.53,
+                    "Color": [
+                        1.0,
+                        0.95,
+                        0.86
+                    ],
+                    "Intensity": 100000.0
+                },
+                "IDComponent": {
+                    "ID": 16947839201328583461
+                },
+                "TagComponent": {
+                    "Tag": "Sun"
+                },
+                "TransformComponent": {
+                    "Rotation": [
+                        0.6981317007977318,
+                        0.0,
+                        0.0
+                    ],
+                    "Scale": [
+                        1.0,
+                        1.0,
+                        1.0
+                    ],
+                    "Translation": [
+                        0.0,
+                        4.0,
+                        0.0
+                    ]
+                }
+            },
+            {
+                "CameraComponent": {
+                    "FarClip": 100.0,
+                    "NearClip": 0.1,
+                    "Primary": true,
+                    "VerticalFov": 45.0
+                },
+                "IDComponent": {
+                    "ID": 16947839201328583462
+                },
+                "TagComponent": {
+                    "Tag": "Camera"
+                },
+                "TransformComponent": {
+                    "Rotation": [
+                        0.0,
+                        0.0,
+                        0.0
+                    ],
+                    "Scale": [
+                        1.0,
+                        1.0,
+                        1.0
+                    ],
+                    "Translation": [
+                        0.0,
+                        0.0,
+                        6.5
+                    ]
+                }
+            }
+        ],
+        "Environment": {
+            "ClampSkyboxSun": true,
+            "Intensity": 4000.0,
+            "SkyboxHandle": 9446329736917411582
+        },
+        "Exposure": {
+            "Mode": "Manual",
+            "EV100": 14.0
+        },
+        "Tonemap": {
+            "Operator": "AgX"
+        },
+        "Bloom": {
+            "Intensity": 0.35,
+            "Radius": 1.0
+        }
+    }
+}

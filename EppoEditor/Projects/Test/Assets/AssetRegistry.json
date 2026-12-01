@@ -26,6 +26,16 @@
             "Type": "Mesh"
         },
         {
+            "Filepath": "Meshes\\MaterialGrid.gltf",
+            "Handle": 16947839201328583451,
+            "Type": "Mesh"
+        },
+        {
+            "Filepath": "Scenes\\MaterialGrid.epscene",
+            "Handle": 16947839201328583452,
+            "Type": "Scene"
+        },
+        {
             "Filepath": "Meshes\\player.glb",
             "Handle": 17559226157527298045,
             "Type": "Mesh"
