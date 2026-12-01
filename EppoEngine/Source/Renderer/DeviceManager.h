@@ -110,12 +110,28 @@ namespace Eppo
         // Nvrhi device
         [[nodiscard]] virtual auto GetDevice() const -> nvrhi::IDevice* = 0;
 
+        // Device loss
+        /// True once the GPU device was removed or lost. Nothing can be rendered or read back after that.
+        [[nodiscard]] auto IsDeviceLost() const -> bool { return m_DeviceLost; }
+
+        /// Asks the backend whether the device was lost, and logs why the first time it is.
+        auto CheckDeviceLost() -> bool;
+
+        /// Records a device loss the caller detected itself, such as a failed present.
+        auto OnDeviceLost() -> void;
+
         // Device Manager
         [[nodiscard]] auto GetParams() -> const DeviceParams& { return m_Params; }
         static auto Get() -> Ref<DeviceManager>;
 
     protected:
         DeviceManager(const Ref<Window>& window, DeviceParams params);
+
+        /// Backend poll for device loss. Vulkan has no cheap poll and reports through OnDeviceLost instead.
+        [[nodiscard]] virtual auto PollDeviceLost() const -> bool { return false; }
+
+        /// Logs what the backend knows about the device loss.
+        virtual auto ReportDeviceLost() const -> void {}
 
     protected:
         DeviceParams m_Params;
@@ -124,5 +140,8 @@ namespace Eppo
         Ref<Swapchain> m_Swapchain = nullptr;
 
         NvrhiMessageCallback m_MessageCallback;
+
+    private:
+        bool m_DeviceLost = false;
     };
 }

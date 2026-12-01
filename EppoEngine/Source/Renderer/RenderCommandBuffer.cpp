@@ -21,6 +21,13 @@ namespace Eppo
         EP_ASSERT(m_ActiveFrameIndex == UINT32_MAX);
         m_ActiveFrameIndex = frameIndex;
 
+        // A lost device cannot resolve timer queries; each read would fail and log an error.
+        if (m_FrameSubmitted.at(frameIndex) && dm->CheckDeviceLost())
+        {
+            m_SubmittedNamedTimerQueries.at(frameIndex).clear();
+            m_FrameSubmitted.at(frameIndex) = false;
+        }
+
         if (m_FrameSubmitted.at(frameIndex))
         {
             const auto device = dm->GetDevice();

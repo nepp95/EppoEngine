@@ -89,6 +89,10 @@ namespace Eppo
             m_LastFrameTime = time;
 
             StepFrame(timestep);
+
+            // The device cannot be recovered; keeping the loop alive would only spin on frames that never render.
+            if (m_DeviceManager->IsDeviceLost())
+                Close();
         }
 
         m_DeviceManager->GetDevice()->waitForIdle();
