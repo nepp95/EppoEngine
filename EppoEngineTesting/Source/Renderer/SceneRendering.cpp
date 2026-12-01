@@ -699,7 +699,8 @@ TEST(Renderer, SceneRenderer_AmbientOcclusionDarkensContactCreaseOnly)
 
 // The jitter sequence must stay within half a pixel, cycle, and average out to the pixel center over a cycle so the
 // accumulated image is not shifted.
-TEST(Renderer, TemporalAntiAliasing_JitterStaysInsidePixelAndCentersOverCycle)
+// Pure CPU (no device): Core suite, so headless CI runs it.
+TEST(Core, TemporalAntiAliasing_JitterStaysInsidePixelAndCentersOverCycle)
 {
     constexpr uint32_t width = 1920;
     constexpr uint32_t height = 1080;
@@ -725,7 +726,8 @@ TEST(Renderer, TemporalAntiAliasing_JitterStaysInsidePixelAndCentersOverCycle)
 
 // Sunlight through the atmosphere: almost all of it arrives with the sun overhead, much less and reddened near the
 // horizon (blue scatters away first), none once the sun has set.
-TEST(Renderer, Atmosphere_SunTransmittanceReddensTowardsHorizon)
+// Pure CPU (no device): Core suite, so headless CI runs it.
+TEST(Core, Atmosphere_SunTransmittanceReddensTowardsHorizon)
 {
     const auto atmosphere = AtmosphereRenderer::BuildAtmosphere(AtmosphereSettings{});
     const float groundHeight = atmosphere.BottomRadius + 0.001f;

@@ -444,11 +444,9 @@ TEST(Renderer, DescriptorManager_ReleaseDoesNotChangeNextFreeSlot)
     EXPECT_EQ(1, resourceHeap->Retired.size());
 }
 
-TEST(Renderer, DescriptorManager_DefaultHandleIsInvalid)
+// Pure CPU (no device): Core suite, so headless CI runs it.
+TEST(Core, DescriptorManager_DefaultHandleIsInvalid)
 {
-    if (!Testing::AppHarness::IsAvailable())
-        return;
-
     const BindlessHandle handle;
 
     EXPECT_EQ(std::numeric_limits<uint32_t>::max(), handle.Index);
