@@ -19,6 +19,7 @@ in each doc.
 Tools:
 
 - [Screenshot tool](renderer/screenshot-tool.md): render a scene to a PNG from the command line
+- [Golden-image tests](renderer/golden-images.md): render the reference scenes and compare them to the checked-in images
 
 ## Note on scene serialization
 

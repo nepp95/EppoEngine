@@ -18,6 +18,8 @@ project "EppoEngineTesting"
         -- Baked-in working directory so the runner can chdir to EppoEditor itself, independent of
         -- how it is launched (Test Explorer runs from the output dir; CTest sets WORKING_DIRECTORY).
         'EP_TEST_WORKING_DIR="' .. EppoRoot .. '/EppoEditor"',
+        -- Checked-in reference images the golden-image suite compares against.
+        'EP_TEST_GOLDEN_DIR="' .. EppoRoot .. '/EppoEngineTesting/TestData/GoldenImages"',
     }
 
     files {
