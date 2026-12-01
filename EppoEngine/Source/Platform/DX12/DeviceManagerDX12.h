@@ -26,6 +26,10 @@ namespace Eppo
         [[nodiscard]] auto GetFactory() const -> IDXGIFactory6* { return m_Factory.Get(); }
         [[nodiscard]] auto GetGraphicsQueue() const -> ID3D12CommandQueue* { return m_GraphicsQueue.Get(); }
 
+    protected:
+        [[nodiscard]] auto PollDeviceLost() const -> bool override;
+        auto ReportDeviceLost() const -> void override;
+
     private:
         auto CreateNvrhiDevice() -> void;
 
