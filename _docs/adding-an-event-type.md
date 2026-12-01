@@ -13,7 +13,8 @@ arises, and is handled in a layer's `OnEvent`. Grep the named symbols.
 2. **The event class** — put it in the matching header (`ApplicationEvent.h`,
    `KeyEvent.h`, `MouseEvent.h`, or a new one). Use the `EVENT_CLASS_TYPE(type)`
    macro so `GetStaticType`/`GetEventType` line up — the dispatcher matches on
-   `GetStaticType`, so a mismatch means handlers never fire. Set category flags.
+   `GetStaticType`, so a mismatch means handlers never fire. Set category flags
+   with `EVENT_CLASS_CATEGORY`.
 
 3. **The dispatch site** — construct and raise the event where the condition
    occurs. Window/GLFW callbacks in `Core/Window.cpp` are the usual origin for
