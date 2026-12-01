@@ -137,9 +137,16 @@ namespace Eppo
             .enableHeapDirectlyIndexed = true,
         };
 
+            .enableEnhancedBarriers = m_Params.EnableDX12EnhancedBarriers,
         m_Device = nvrhi::d3d12::createDevice(deviceDesc);
 
         if (s_EnableValidationLayers)
+        Log::Info(
+            "D3D12 enhanced barriers: {}",
+            m_Device->queryFeatureSupport(nvrhi::Feature::EnhancedBarriers) ? "enabled"
+            : m_Params.EnableDX12EnhancedBarriers                           ? "not supported, using legacy barriers"
+                                                                            : "disabled, using legacy barriers"
+        );
             m_ValidationLayer = nvrhi::validation::createValidationLayer(m_Device);
     }
 }

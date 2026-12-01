@@ -3,6 +3,8 @@
 #include <EppoEngine.h>
 #include <Core/EntryPoint.h>
 
+#include <string_view>
+
 namespace Eppo
 {
     class Editor final : public Application
@@ -21,6 +23,12 @@ namespace Eppo
         ApplicationParams params{
             .Args = args,
         };
+
+        for (int i = 1; i < args.Argc; i++)
+        {
+            if (std::string_view(args[i]) == "--dx12-legacy-barriers")
+                params.EnableDX12EnhancedBarriers = false;
+        }
 
         const auto app = new Editor(std::move(params));
 
