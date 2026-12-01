@@ -21,11 +21,12 @@ namespace
     {
         const auto& renderer = DeviceManager::Get()->GetRenderer();
 
+        // Mirrors the G-buffer SceneRenderer builds for the geometry pass (layout in Includes/gbuffer.hlsli).
         const FramebufferSpecification framebufferSpec{
             .Width = 256,
             .Height = 256,
             .Attachments = { nvrhi::Format::SRGBA8_UNORM, nvrhi::Format::RGBA16_FLOAT, nvrhi::Format::RGBA8_UNORM,
-                            nvrhi::Format::RGBA16_FLOAT, nvrhi::Format::D32 },
+                            nvrhi::Format::RGBA16_FLOAT, nvrhi::Format::RGBA8_UNORM, nvrhi::Format::D32 },
             .DebugName = "Framebuffer RenderPassTest",
         };
 
