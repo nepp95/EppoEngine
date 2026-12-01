@@ -10,9 +10,13 @@ namespace Eppo
         const auto& dm = DeviceManager::Get();
         auto device = dm->GetDevice();
 
+        // Clip against the near and far planes on every backend. nvrhi defaults depthClipEnable to false, which DX12
+        // honours but Vulkan ignores unless VK_EXT_depth_clip_enable is enabled. Without clipping, DX12 rasterized
+        // geometry inside a point light's shadow near plane (the lantern around the light) and shadowed its whole range.
         nvrhi::RasterState rasterState{
             .fillMode = m_Specification.FillMode,
             .cullMode = m_Specification.CullMode,
+            .depthClipEnable = true,
             .depthBias = m_Specification.DepthBias,
             .slopeScaledDepthBias = m_Specification.SlopeScaledDepthBias,
         };

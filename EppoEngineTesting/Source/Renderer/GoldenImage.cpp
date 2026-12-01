@@ -23,6 +23,7 @@ namespace
     constexpr uint32_t s_Height = 720;
     constexpr uint32_t s_Frames = 32;
     constexpr float s_Ev100 = 14.0f;
+    constexpr float s_SponzaEv100 = 4.0f;
 
     // The first frames queue the mesh and texture loads; the capture waits for those to drain.
     constexpr uint32_t s_MinLoadFrames = 4;
@@ -63,14 +64,15 @@ namespace
 
     // Renders `scene` from a fixed camera until the asynchronous loads have settled, followed by `s_Frames` frames
     // for the temporal passes, then reads the final image back.
-    [[nodiscard]] auto RenderReference(Testing::TestContext& context, const Ref<Scene>& scene, const EditorCamera& camera)
+    [[nodiscard]] auto
+    RenderReference(Testing::TestContext& context, const Ref<Scene>& scene, const EditorCamera& camera, const float ev100 = s_Ev100)
         -> std::optional<CapturedImage>
     {
         scene->SetViewportSize(s_Width, s_Height);
 
         // Automatic exposure adapts at a speed in seconds, which would tie the image to how fast this machine draws.
         scene->GetExposureSettings().Mode = ExposureMode::Manual;
-        scene->GetExposureSettings().EV100 = s_Ev100;
+        scene->GetExposureSettings().EV100 = ev100;
 
         const Ref<SceneRenderer> sceneRenderer =
             CreateRef<SceneRenderer>(scene, SceneRendererSpecification{ .Width = s_Width, .Height = s_Height });
@@ -139,8 +141,9 @@ TEST(GoldenImage, Sponza)
     const Ref<Scene> scene = LoadScene("Scenes/Sponza.epscene");
     EP_REQUIRE(scene != nullptr);
 
+    // The scene is set at dusk, lit by its lanterns, so it needs a far brighter exposure than the daylight default.
     const EditorCamera camera(glm::vec3(15.0f, 3.2f, 0.0f), -4.0f, 180.0f);
-    const auto captured = RenderReference(context, scene, camera);
+    const auto captured = RenderReference(context, scene, camera, s_SponzaEv100);
     EP_REQUIRE(captured.has_value());
 
     Testing::ExpectGoldenImage(*captured, "Sponza", Testing::GoldenImageTolerance{});
