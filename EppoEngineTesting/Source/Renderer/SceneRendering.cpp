@@ -1340,8 +1340,9 @@ TEST(Renderer, VulkanGpuProfiler_Construction_EmitsNoVulkanValidationErrors)
 {
     if (!Testing::AppHarness::IsAvailable())
         return;
+    // Vulkan only. Return instead of GTEST_SKIP: Visual Studio's Test Explorer lists skipped gtest cases as failed.
     if (DeviceManager::Get()->GetParams().API != RendererAPI::Vulkan)
-        GTEST_SKIP() << "This case checks Vulkan profiler construction.";
+        return;
 
     Testing::TestContext ctx;
     if (!ctx.IsAvailable())
