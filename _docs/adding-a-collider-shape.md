@@ -3,8 +3,7 @@
 A collider shape is a physics change layered on top of a full component change.
 The engine funnels every collider component into a shape-agnostic `ColliderData`,
 so the physics core barely changes — but the shape is still a new component and
-inherits the whole [component checklist](adding-a-component.md). Read the
-`eppo-physics-integration` skill first.
+inherits the whole [component checklist](adding-a-component.md).
 
 ## Physics core (`EppoEngine/Source/Physics`)
 
@@ -20,9 +19,9 @@ inherits the whole [component checklist](adding-a-component.md). Read the
 
 3. **`AppendColliders`** — translate the new collider *component* into a
    `ColliderData{ .Shape = ColliderShape::Xxx, … }`. This is what feeds
-   `GatherColliders` and the compound body. Remember the two-walk-direction
-   gotcha in AGENTS.md — parenting/relationship repair affects which colliders get
-   gathered.
+   `GatherColliders`, which walks `RelationshipComponent::Children` (stopping at
+   nested rigid bodies), so relationship repair at load decides which colliders a
+   body ends up with.
 
 4. **`Scene::FitColliderToMesh`** — add the overload for the new collider
    component so "fit to mesh" in the inspector works.
@@ -30,11 +29,10 @@ inherits the whole [component checklist](adding-a-component.md). Read the
 ## The collider component itself
 
 5. Follow **every** step in [adding-a-component.md](adding-a-component.md) for the
-   new `XxxColliderComponent` — struct, both copy lists, **both** serialization
-   paths (JSON + packed binary bit + `static_assert`), property panel add/draw,
-   and the scripting bridge if scripts touch it. The existing
-   `BoxColliderComponent` is the reference; grep it across the tree to see all
-   sites at once.
+   new `XxxColliderComponent` — struct, both copy lists, the JSON writer and
+   reader, property panel add/draw, and the scripting bridge if scripts touch it.
+   The existing `BoxColliderComponent` is the reference; grep it across the tree
+   to see all sites at once.
 
 ## Debug rendering
 
@@ -45,4 +43,4 @@ inherits the whole [component checklist](adding-a-component.md). Read the
 
 Build + `ctest -R Physics` and `-R Scene`. In the editor: attach the collider,
 enter play, and confirm the body simulates; save/reload and duplicate to confirm
-the component round-trips through both serialization paths.
+the component round-trips.
