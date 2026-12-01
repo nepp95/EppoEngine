@@ -24,8 +24,6 @@ arises, and is handled in a layer's `OnEvent`. Grep the named symbols.
    `EditorLayer::OnEvent`, `RuntimeLayer::OnEvent`, `ImGuiLayer`) using
    `EventDispatcher::Dispatch<T>`. An event nobody dispatches on is inert.
 
-See the `eppo-application-framework` skill for event flow and ordering.
-
 ## Verify
 
 Build + `ctest -R App` (graphical; needs a display). Confirm the handler runs and
