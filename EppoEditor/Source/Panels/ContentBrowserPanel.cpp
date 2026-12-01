@@ -13,8 +13,8 @@ namespace Eppo
 {
 	namespace
 	{
-		constexpr float THUMBNAIL_SIZE = 80.0f;
-		constexpr float CELL_PADDING = 20.0f;
+		constexpr float THUMBNAIL_SIZE = 256.0f;
+		constexpr float CELL_PADDING = 32.0f;
 
 		auto ContainsCaseInsensitive(const std::string& haystack, const std::string& needle) -> bool
 		{
