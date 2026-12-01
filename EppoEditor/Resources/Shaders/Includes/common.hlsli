@@ -43,7 +43,7 @@ struct ExposureData
     float Exposure; // multiplier applied to scene radiance, 1 / (1.2 * 2^EV100)
     float EV100; // exposure value the multiplier was derived from
     float AverageLuminance; // metered scene luminance in cd/m2
-    float Padding;
+    float PreviousExposure; // the multiplier the previous frame was exposed with (history buffers hold that scale)
 };
 
 float Pow2(const float x)

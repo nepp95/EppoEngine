@@ -131,5 +131,28 @@ namespace Eppo
         ImGui::DragFloat("Contact length (m)", &shadows.ContactShadowLength, 0.01f, 0.01f, 2.0f, "%.2f");
         ImGui::EndDisabled();
         ImGui::PopID();
+
+        auto& reflections = scene->GetReflectionSettings();
+        ImGui::SeparatorText("Screen-Space Reflections");
+        ImGui::PushID("Reflections");
+        ImGui::Checkbox("Enabled", &reflections.Enabled);
+        ImGui::BeginDisabled(!reflections.Enabled);
+        int reflectionQuality = static_cast<int>(reflections.Quality);
+        if (ImGui::Combo("Quality", &reflectionQuality, "Low\0Medium\0High\0Ultra\0"))
+            reflections.Quality = static_cast<ReflectionQuality>(reflectionQuality);
+
+        ImGui::SliderFloat("Max roughness", &reflections.MaxRoughness, 0.0f, 1.0f, "%.2f");
+        ImGui::DragFloat("Thickness (m)", &reflections.Thickness, 0.005f, 0.01f, 2.0f, "%.3f");
+        ImGui::EndDisabled();
+        ImGui::PopID();
+
+        auto& antiAliasing = scene->GetAntiAliasingSettings();
+        ImGui::SeparatorText("Anti-Aliasing");
+        ImGui::PushID("AntiAliasing");
+        int antiAliasingMode = static_cast<int>(antiAliasing.Mode);
+        if (ImGui::Combo("Mode", &antiAliasingMode, "None\0Temporal (TAA)\0"))
+            antiAliasing.Mode = static_cast<AntiAliasingMode>(antiAliasingMode);
+
+        ImGui::PopID();
     }
 }

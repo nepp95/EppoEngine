@@ -41,7 +41,8 @@ Varyings VSMain(Input input)
     float4x4 worldTransform = mul(instanceTransform, uPC.Transform);
     float4 worldPos = mul(worldTransform, float4(input.Position, 1.0));
 
-    output.Position = mul(uCamera.Projection, mul(uCamera.View, float4(worldPos.xyz, 1.0)));
+    // Drawn over the resolved (anti-aliased) image, so without the temporal jitter.
+    output.Position = mul(uCamera.UnjitteredViewProjection, float4(worldPos.xyz, 1.0));
 
     output.Normal = input.Normal;
     output.TexCoord = input.TexCoord;

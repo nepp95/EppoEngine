@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Renderer/Features/ColorPyramid.h"
 #include "Renderer/Features/DrawList.h"
 #include "Renderer/Features/SceneRenderContext.h"
 
@@ -14,23 +15,21 @@ namespace Eppo
         ForwardRenderer(uint32_t width, uint32_t height);
 
         auto Resize(uint32_t width, uint32_t height) -> void;
-        auto RegisterBindlessViews(const Ref<Image>& sceneColor) const -> void;
+        auto RegisterBindlessViews() const -> void;
         auto Render(
             const SceneRenderContext& context, const DrawList& drawList, const Ref<Image>& sceneColor, const Ref<Image>& depth,
             const Ref<UniformBuffer>& shadowUB, const Ref<UniformBuffer>& environmentUB
         ) -> void;
 
-        [[nodiscard]] auto GetPasses() const -> std::vector<Ref<RenderPass>> { return { m_TransmissionPass, m_ForwardPass }; }
+        [[nodiscard]] auto GetPasses() const -> std::vector<Ref<RenderPass>> { return { m_TransmissionSource->GetPass(), m_ForwardPass }; }
 
     private:
         auto EnsureForwardTarget(const Ref<Image>& sceneColor, const Ref<Image>& depth) -> void;
-        auto RenderTransmissionSource(const SceneRenderContext& context, const Ref<Image>& sceneColor) -> void;
 
     private:
         static constexpr uint32_t s_MaxTransmissionMips = 8;
 
-        Ref<Image> m_TransmissionSource = nullptr;
-        Ref<RenderPass> m_TransmissionPass = nullptr;
+        ScopedPtr<ColorPyramid> m_TransmissionSource;
 
         Ref<RenderPass> m_ForwardPass = nullptr;
         Ref<Pipeline> m_DoubleSidedPipeline = nullptr;

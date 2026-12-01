@@ -16,10 +16,13 @@ All of a frame is recorded in one render command (`SceneRenderer::RecordFrame`):
 | G-buffer | `SceneRenderer` | `geometry` | GB0-GB4 + depth (layout in `Includes/gbuffer.hlsli`), opaque and masked materials only |
 | Contact shadows | `ShadowRenderer` | `contactShadows` (compute) | directional light visibility |
 | Ambient occlusion | `AmbientOcclusionRenderer` | `gtaoDepth`, `gtaoMain`, `gtaoDenoise` (compute) | GTAO visibility term |
+| Screen-space reflections | `ReflectionRenderer` | `ssrHiZ`, `ssrTrace` (compute) | reflected radiance + confidence |
 | Deferred lighting | `SceneRenderer` | `lighting` | pre-exposed HDR scene color |
 | Sky | `EnvironmentRenderer` | `skybox` | background pixels of the scene color |
 | Transmission source (only with transmissive draws) | `ForwardRenderer` | `downsample` | mip-mapped copy of the opaque scene color |
 | Forward | `ForwardRenderer` | `forward` | blended and transmissive surfaces, back to front, over the scene color |
+| Temporal anti-aliasing | `TemporalAntiAliasingRenderer` | `taaResolve` (compute) | resolved HDR scene color (the input of every later step) |
+| Reflection history | `ReflectionRenderer` | `downsample` | mip-mapped copy of the resolved color for the next frame's SSR |
 | Exposure | `PostProcessRenderer` | `exposureHistogram`, `exposureAdapt` (compute) | exposure buffer for the next frame |
 | Bloom | `PostProcessRenderer` | `bloomDownSample`, `bloomUpSample` | bloom pyramid |
 | Tonemap | `PostProcessRenderer` | `tonemap` | final RGBA8 sRGB image (`GetFinalImage`) |
@@ -76,6 +79,32 @@ G-buffer and the shadow maps into `ForwardRenderer`:
 - GTAO (horizon-based, XeGTAO-style) replaces SSAO. It occludes indirect light only, with multi-bounce and specular
   occlusion derived from it; baked material AO additionally micro-shadows direct light.
 - Several of these use per-pixel noise varied by frame index, which temporal anti-aliasing resolves.
+
+## Temporal anti-aliasing
+
+With `AntiAliasingMode::Temporal` (the default), `SceneRenderer` offsets the projection by a sub-pixel Halton (2, 3)
+jitter every frame. `FrameData::Projection`, `ViewProjection` and their inverses are jittered and match the depth
+buffer; `UnjitteredViewProjection` and `PreviousViewProjection` are not. Use the unjittered matrix for anything
+drawn after the resolve (the debug wireframes do).
+
+`taaResolve` reprojects the history from depth (camera motion only; there are no per-object motion vectors), samples
+it with a Catmull-Rom filter, clips it to the variance box of the current 3x3 neighborhood in YCoCg and blends 10 % of
+the jittered frame in, in a luminance-compressed space. Moving objects and disocclusions are handled by the clipping,
+so fast-moving objects can leave a faint short trail.
+
+History buffers hold the previous frame's pre-exposure. `ExposureData::PreviousExposure` gives the multiplier it was
+exposed with, so temporal passes rescale history by `Exposure / PreviousExposure`.
+
+## Screen-space reflections
+
+`ReflectionRenderer` builds a min-depth pyramid (Hi-Z) and marches one ray per pixel through it, along the mirror
+direction blended towards the normal for rough surfaces. A hit reads last frame's resolved color at the reprojected
+hit point, from a mip that matches the roughness lobe's width at the hit distance. Hits are rejected when the ray
+passed further than `ReflectionSettings::Thickness` behind the surface it found, landed on the sky or a back face, or
+left the screen. Confidence also fades near screen edges, for rays towards the camera and towards `MaxRoughness`.
+
+The lighting pass blends the result over the prefiltered environment for the base specular lobe by confidence.
+Clearcoat, sheen and transparent surfaces keep using the environment only.
 
 ## Shader conventions
 

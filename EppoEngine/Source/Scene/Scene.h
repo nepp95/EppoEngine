@@ -96,6 +96,35 @@ namespace Eppo
         float ContactShadowLength = 0.3f; // meters
     };
 
+    enum class AntiAliasingMode : uint8_t
+    {
+        None = 0,
+        Temporal = 1,
+    };
+
+    struct AntiAliasingSettings
+    {
+        // Temporal anti-aliasing also resolves the per-pixel noise of the shadow filters and GTAO.
+        AntiAliasingMode Mode = AntiAliasingMode::Temporal;
+    };
+
+    enum class ReflectionQuality : uint8_t
+    {
+        Low = 0,
+        Medium = 1,
+        High = 2,
+        Ultra = 3,
+    };
+
+    // Screen-space reflections, traced against the depth buffer; where they miss, the environment reflection remains.
+    struct ReflectionSettings
+    {
+        bool Enabled = true;
+        float MaxRoughness = 0.6f; // perceptual roughness above which only the environment is reflected
+        float Thickness = 0.15f; // meters a surface is assumed to extend behind its depth
+        ReflectionQuality Quality = ReflectionQuality::High;
+    };
+
     class Scene : public Asset, public std::enable_shared_from_this<Scene>
     {
     public:
@@ -175,6 +204,10 @@ namespace Eppo
         [[nodiscard]] auto GetAmbientOcclusionSettings() const -> const AmbientOcclusionSettings& { return m_AmbientOcclusionSettings; }
         [[nodiscard]] auto GetShadowSettings() -> ShadowSettings& { return m_ShadowSettings; }
         [[nodiscard]] auto GetShadowSettings() const -> const ShadowSettings& { return m_ShadowSettings; }
+        [[nodiscard]] auto GetAntiAliasingSettings() -> AntiAliasingSettings& { return m_AntiAliasingSettings; }
+        [[nodiscard]] auto GetAntiAliasingSettings() const -> const AntiAliasingSettings& { return m_AntiAliasingSettings; }
+        [[nodiscard]] auto GetReflectionSettings() -> ReflectionSettings& { return m_ReflectionSettings; }
+        [[nodiscard]] auto GetReflectionSettings() const -> const ReflectionSettings& { return m_ReflectionSettings; }
 
         // Null outside runtime (between OnRuntimeStop and the next OnRuntimeStart).
         [[nodiscard]] auto GetPhysicsWorld() const -> Ref<PhysicsWorld> { return m_PhysicsWorld; }
@@ -200,6 +233,8 @@ namespace Eppo
         BloomSettings m_BloomSettings;
         AmbientOcclusionSettings m_AmbientOcclusionSettings;
         ShadowSettings m_ShadowSettings;
+        AntiAliasingSettings m_AntiAliasingSettings;
+        ReflectionSettings m_ReflectionSettings;
 
         std::vector<std::string> m_ColliderlessRigidBodies;
         std::vector<UUID> m_EntitiesToDestroy;

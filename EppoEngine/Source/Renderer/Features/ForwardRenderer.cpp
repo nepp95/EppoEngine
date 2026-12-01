@@ -10,46 +10,21 @@ namespace Eppo
 {
     ForwardRenderer::ForwardRenderer(const uint32_t width, const uint32_t height)
     {
-        Resize(width, height);
+        m_TransmissionSource = CreateScopedPtr<ColorPyramid>("Transmission Source", width, height, s_MaxTransmissionMips);
     }
 
     auto ForwardRenderer::Resize(const uint32_t width, const uint32_t height) -> void
     {
-        m_TransmissionSource = Image::Create(
-            ImageSpecification{
-                .ImageFormat = nvrhi::Format::RGBA16_FLOAT,
-                .Width = width,
-                .Height = height,
-                .MipLevels = glm::min(s_MaxTransmissionMips, Image::CalculateMipLevels(width, height)),
-                .IsRenderTarget = true,
-                .DebugName = "Image Transmission Source",
-            }
-        );
-
-        m_TransmissionPass = RenderUtils::CreateFullscreenPass(
-            FullscreenPassSpecification{
-                .Name = "Transmission Source",
-                .ShaderName = "downsample",
-                .Framebuffer = CreateRef<Framebuffer>(FramebufferSpecification{
-                    .Width = width,
-                    .Height = height,
-                    .Attachments = { FramebufferTextureSpecification(m_TransmissionSource) },
-                    .DebugName = "Framebuffer Transmission Source",
-                }),
-            }
-        );
+        m_TransmissionSource->Resize(width, height);
 
         // The forward target is rebuilt around the resized scene color and depth on the next frame.
         m_TargetColor = nullptr;
         m_TargetDepth = nullptr;
     }
 
-    auto ForwardRenderer::RegisterBindlessViews(const Ref<Image>& sceneColor) const -> void
+    auto ForwardRenderer::RegisterBindlessViews() const -> void
     {
-        static_cast<void>(sceneColor->GetBindlessIndex(nvrhi::TextureSubresourceSet(0, 1, 0, 1)));
-
-        for (uint32_t mip = 0; mip < m_TransmissionSource->GetMipLevels(); mip++)
-            static_cast<void>(m_TransmissionSource->GetBindlessIndex(nvrhi::TextureSubresourceSet(mip, 1, 0, 1)));
+        m_TransmissionSource->RegisterBindlessViews();
     }
 
     auto ForwardRenderer::EnsureForwardTarget(const Ref<Image>& sceneColor, const Ref<Image>& depth) -> void
@@ -116,7 +91,7 @@ namespace Eppo
         EnsureForwardTarget(sceneColor, depth);
 
         if (drawList.HasTransmission())
-            RenderTransmissionSource(context, sceneColor);
+            m_TransmissionSource->Build(context, sceneColor);
 
         m_ForwardPass->SetInput(0, 1, context.FrameUB);
         m_ForwardPass->SetInput(0, 2, context.LightsUB);
@@ -126,7 +101,7 @@ namespace Eppo
         m_ForwardPass->SetInput(0, 1, drawList.GetDrawDataBuffer());
         m_ForwardPass->SetInput(0, 2, drawList.GetMaterialDataBuffer());
         m_ForwardPass->SetInput(0, 3, context.ExposureSB);
-        m_ForwardPass->SetInput(0, 4, m_TransmissionSource);
+        m_ForwardPass->SetInput(0, 4, m_TransmissionSource->GetImage());
         m_ForwardPass->SetInput(0, 0, context.LinearClampSampler);
         m_ForwardPass->Bake();
 
@@ -152,36 +127,5 @@ namespace Eppo
         );
 
         Renderer::EndRenderPass(context.CommandBuffer);
-    }
-
-    auto ForwardRenderer::RenderTransmissionSource(const SceneRenderContext& context, const Ref<Image>& sceneColor) -> void
-    {
-        struct PushConstants
-        {
-            uint32_t SourceIndex;
-            uint32_t SamplerIndex;
-        };
-
-        const auto& commandList = context.CommandBuffer->GetCommandList();
-        m_TransmissionPass->Bake();
-
-        // Mip 0 copies the opaque scene; every further mip halves the previous one.
-        for (uint32_t mip = 0; mip < m_TransmissionSource->GetMipLevels(); mip++)
-        {
-            const Ref<Image>& source = mip == 0 ? sceneColor : m_TransmissionSource;
-            const nvrhi::TextureSubresourceSet sourceSubresource(mip == 0 ? 0 : mip - 1, 1, 0, 1);
-            commandList->setTextureState(source->GetTexture(), sourceSubresource, nvrhi::ResourceStates::ShaderResource);
-
-            m_TransmissionPass->SetSubresources(nvrhi::TextureSubresourceSet(mip, 1, 0, 1));
-
-            const PushConstants pushConstants{
-                .SourceIndex = source->GetBindlessIndex(sourceSubresource),
-                .SamplerIndex = context.LinearClampSampler->GetBindlessIndex(),
-            };
-
-            RenderUtils::DrawFullscreen(context.CommandBuffer, m_TransmissionPass, pushConstants);
-        }
-
-        RenderUtils::TransitionToShaderResource(context.CommandBuffer, m_TransmissionSource);
     }
 }

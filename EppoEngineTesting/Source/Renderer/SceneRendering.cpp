@@ -23,6 +23,7 @@
 
 #include <atomic>
 #include <mutex>
+#include <set>
 
 using namespace Eppo;
 
@@ -694,6 +695,188 @@ TEST(Renderer, SceneRenderer_AmbientOcclusionDarkensContactCreaseOnly)
 
     EXPECT_GT(AverageLuminance(unoccluded, crease, 1), AverageLuminance(occluded, crease, 1) + 0.03f);
     EXPECT_NEAR(AverageLuminance(unoccluded, openFloor), AverageLuminance(occluded, openFloor), 0.02f);
+}
+
+// The jitter sequence must stay within half a pixel, cycle, and average out to the pixel center over a cycle so the
+// accumulated image is not shifted.
+TEST(Renderer, TemporalAntiAliasing_JitterStaysInsidePixelAndCentersOverCycle)
+{
+    constexpr uint32_t width = 1920;
+    constexpr uint32_t height = 1080;
+    const glm::vec2 pixelSize = 2.0f / glm::vec2(width, height); // NDC units per pixel
+
+    glm::vec2 sum(0.0f);
+    std::set<std::pair<float, float>> distinct;
+
+    for (uint32_t frame = 0; frame < 8; frame++)
+    {
+        const glm::vec2 pixels = TemporalAntiAliasingRenderer::GetJitter(frame, width, height) / pixelSize;
+        EXPECT_LE(glm::abs(pixels.x), 0.5f);
+        EXPECT_LE(glm::abs(pixels.y), 0.5f);
+        sum += pixels;
+        distinct.emplace(pixels.x, pixels.y);
+    }
+
+    EXPECT_EQ(8u, distinct.size());
+    EXPECT_LT(glm::abs(sum.x / 8.0f), 0.1f);
+    EXPECT_LT(glm::abs(sum.y / 8.0f), 0.1f);
+    EXPECT_EQ(TemporalAntiAliasingRenderer::GetJitter(3, width, height), TemporalAntiAliasingRenderer::GetJitter(11, width, height));
+}
+
+// A flat panel facing the camera, rotated so its edges are slanted, in front of a white sky. Without anti-aliasing
+// every pixel is either panel or sky; temporal anti-aliasing accumulates jittered frames into partial coverage along
+// the edges.
+TEST(Renderer, SceneRenderer_TemporalAntiAliasingProducesPartialEdgeCoverage)
+{
+    Testing::TestContext ctx;
+    if (!ctx.IsAvailable())
+        return;
+
+    PrimitiveProjectFixture project;
+    const Ref<Scene> scene = ctx.GetScene();
+    UseCalibratedCamera(scene);
+    auto& environment = scene->GetEnvironmentSettings();
+    environment.ZenithColor = glm::vec3(1.0f);
+    environment.HorizonColor = glm::vec3(1.0f);
+    environment.GroundColor = glm::vec3(1.0f);
+    environment.Intensity = 0.5f * s_LightScale;
+    scene->GetBloomSettings().Intensity = 0.0f;
+    scene->GetAmbientOcclusionSettings().Enabled = false;
+
+    const auto& assetManager = Project::GetActive()->GetAssetManager();
+    const Ref<Mesh> panelMesh = assetManager->GetOrLoadAsset<Mesh>(static_cast<uint64_t>(MeshPrimitiveType::Cube));
+    EP_REQUIRE(panelMesh != nullptr);
+    panelMesh->GetMaterial(0)->BaseColor = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+    panelMesh->GetMaterial(0)->Roughness = 1.0f;
+    panelMesh->GetMaterial(0)->EmissiveFactor = glm::vec3(0.8f, 0.0f, 0.0f);
+
+    Entity panel = scene->CreateEntity("Panel");
+    panel.AddComponent<MeshComponent>().MeshHandle = static_cast<uint64_t>(MeshPrimitiveType::Cube);
+    panel.GetComponent<TransformComponent>().Rotation = { 0.0f, 0.0f, 0.3f };
+    panel.GetComponent<TransformComponent>().Scale = { 1.0f, 1.0f, 0.05f };
+
+    constexpr uint32_t size = 96u;
+    EditorCamera camera(glm::vec3(0.0f, 0.0f, 4.0f), 0.0f, -90.0f);
+    camera.SetViewportSize(size, size);
+
+    // Counts pixels whose green channel (sky only) lies clearly between the panel's and the sky's.
+    const auto countPartialPixels = [&](const AntiAliasingMode mode) -> uint32_t
+    {
+        scene->GetAntiAliasingSettings().Mode = mode;
+        const Ref<SceneRenderer> sceneRenderer =
+            CreateRef<SceneRenderer>(scene, SceneRendererSpecification{ .Width = size, .Height = size });
+
+        ctx.AdvanceFrames(
+            12,
+            [&](float)
+            {
+                scene->OnRenderEditor(sceneRenderer, camera);
+            }
+        );
+
+        const Rgba8Readback image = ReadRgba8(sceneRenderer->GetFinalImage());
+        const float sky = ReadPixel(image, { 1, 1 }).g;
+        const float inside = ReadPixel(image, { static_cast<int32_t>(size / 2), static_cast<int32_t>(size / 2) }).g;
+
+        uint32_t partial = 0;
+
+        for (int32_t y = 0; y < static_cast<int32_t>(size); y++)
+        {
+            for (int32_t x = 0; x < static_cast<int32_t>(size); x++)
+            {
+                const float coverage = (ReadPixel(image, { x, y }).g - inside) / glm::max(sky - inside, 1e-3f);
+                if (coverage > 0.2f && coverage < 0.8f)
+                    partial++;
+            }
+        }
+
+        return partial;
+    };
+
+    const uint32_t aliased = countPartialPixels(AntiAliasingMode::None);
+    const uint32_t antiAliased = countPartialPixels(AntiAliasingMode::Temporal);
+
+    // The panel's outline is roughly 4 * 48 pixels long.
+    EXPECT_LT(aliased, 20u);
+    EXPECT_GT(antiAliased, 60u);
+}
+
+// A red emissive sphere above a mirror floor. With screen-space reflections the floor shows the sphere's reflection
+// where the mirror image projects; without them the floor reflects only the white sky there.
+TEST(Renderer, SceneRenderer_ScreenSpaceReflectionsMirrorSceneInFloor)
+{
+    Testing::TestContext ctx;
+    if (!ctx.IsAvailable())
+        return;
+
+    PrimitiveProjectFixture project;
+    const Ref<Scene> scene = ctx.GetScene();
+    UseCalibratedCamera(scene);
+    auto& environment = scene->GetEnvironmentSettings();
+    environment.ZenithColor = glm::vec3(1.0f);
+    environment.HorizonColor = glm::vec3(1.0f);
+    environment.GroundColor = glm::vec3(1.0f);
+    environment.Intensity = 0.5f * s_LightScale;
+    scene->GetBloomSettings().Intensity = 0.0f;
+    scene->GetAmbientOcclusionSettings().Enabled = false;
+
+    const auto& assetManager = Project::GetActive()->GetAssetManager();
+
+    // Floor: the cube primitive as a polished metal slab.
+    const Ref<Mesh> floorMesh = assetManager->GetOrLoadAsset<Mesh>(static_cast<uint64_t>(MeshPrimitiveType::Cube));
+    EP_REQUIRE(floorMesh != nullptr);
+    floorMesh->GetMaterial(0)->BaseColor = glm::vec4(0.9f, 0.9f, 0.9f, 1.0f);
+    floorMesh->GetMaterial(0)->Metallic = 1.0f;
+    floorMesh->GetMaterial(0)->Roughness = 0.05f;
+
+    Entity floor = scene->CreateEntity("Floor");
+    floor.AddComponent<MeshComponent>().MeshHandle = static_cast<uint64_t>(MeshPrimitiveType::Cube);
+    floor.GetComponent<TransformComponent>().Translation = { 0.0f, -0.05f, 0.0f };
+    floor.GetComponent<TransformComponent>().Scale = { 6.0f, 0.05f, 6.0f };
+
+    // Sphere: the sphere primitive, emitting red, hovering above the floor.
+    const Ref<Mesh> sphereMesh = assetManager->GetOrLoadAsset<Mesh>(static_cast<uint64_t>(MeshPrimitiveType::Sphere));
+    EP_REQUIRE(sphereMesh != nullptr);
+    sphereMesh->GetMaterial(0)->BaseColor = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+    sphereMesh->GetMaterial(0)->EmissiveFactor = glm::vec3(0.8f, 0.0f, 0.0f);
+
+    Entity sphere = scene->CreateEntity("Sphere");
+    sphere.AddComponent<MeshComponent>().MeshHandle = static_cast<uint64_t>(MeshPrimitiveType::Sphere);
+    sphere.GetComponent<TransformComponent>().Translation = { 0.0f, 0.75f, 0.0f };
+    sphere.GetComponent<TransformComponent>().Scale = glm::vec3(0.5f);
+
+    constexpr uint32_t size = 128u;
+    EditorCamera camera(glm::vec3(0.0f, 3.0f, 5.0f), -30.0f, -90.0f);
+    camera.SetViewportSize(size, size);
+
+    // A fresh renderer per configuration, so neither inherits the other's temporal history.
+    const auto render = [&](const bool reflections) -> Rgba8Readback
+    {
+        scene->GetReflectionSettings().Enabled = reflections;
+        const Ref<SceneRenderer> sceneRenderer =
+            CreateRef<SceneRenderer>(scene, SceneRendererSpecification{ .Width = size, .Height = size });
+
+        ctx.AdvanceFrames(
+            4,
+            [&](float)
+            {
+                scene->OnRenderEditor(sceneRenderer, camera);
+            }
+        );
+
+        return ReadRgba8(sceneRenderer->GetFinalImage());
+    };
+
+    const Rgba8Readback reflected = render(true);
+    const Rgba8Readback environmentOnly = render(false);
+
+    // The mirror image of the sphere's center lies as far below the floor as the sphere is above it.
+    const glm::ivec2 mirrorImage = ProjectToPixel(camera, glm::vec3(0.0f, -0.75f, 0.0f), size, size);
+    const glm::vec3 withReflections = ReadPixel(reflected, mirrorImage);
+    const glm::vec3 withoutReflections = ReadPixel(environmentOnly, mirrorImage);
+
+    EXPECT_GT(withReflections.r, withReflections.g + 0.2f);
+    EXPECT_LT(glm::abs(withoutReflections.r - withoutReflections.g), 0.05f);
 }
 
 // A red emissive quad (a flattened cube) behind a white surface in front of the camera. The front surface is drawn by

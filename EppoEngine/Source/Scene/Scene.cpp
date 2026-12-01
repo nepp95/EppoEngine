@@ -790,6 +790,8 @@ namespace Eppo
         newScene->m_BloomSettings = scene->m_BloomSettings;
         newScene->m_AmbientOcclusionSettings = scene->m_AmbientOcclusionSettings;
         newScene->m_ShadowSettings = scene->m_ShadowSettings;
+        newScene->m_AntiAliasingSettings = scene->m_AntiAliasingSettings;
+        newScene->m_ReflectionSettings = scene->m_ReflectionSettings;
 
         return newScene;
     }
