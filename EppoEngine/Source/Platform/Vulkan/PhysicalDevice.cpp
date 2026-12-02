@@ -212,6 +212,7 @@ namespace Eppo
             supported = false;
         };
 
+        RequireFeature(GetDeviceFeatures().features.textureCompressionBC, "textureCompressionBC");
         RequireFeature(m_FeaturesMutable.mutableDescriptorType, "mutableDescriptorType");
         RequireFeature(m_Features12.shaderSampledImageArrayNonUniformIndexing, "shaderSampledImageArrayNonUniformIndexing");
         RequireFeature(m_Features12.descriptorBindingUniformBufferUpdateAfterBind, "descriptorBindingUniformBufferUpdateAfterBind");

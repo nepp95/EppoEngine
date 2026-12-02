@@ -2,6 +2,10 @@
   "builtin-baseline": "8779f47d2db0785ee034b47fdfdcdb0e88b7010e",
   "dependencies": [
     {
+      "name": "bc7enc-rdo",
+      "version>=": "2021-07-21"
+    },
+    {
       "name": "box3d",
       "version>=": "0.1.0"
     },

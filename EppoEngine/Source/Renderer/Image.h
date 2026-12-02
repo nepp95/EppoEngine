@@ -52,6 +52,8 @@ namespace Eppo
         std::vector<ImageMipData> Mips;
         uint32_t Channels = 0;
         bool IsHdr = false;
+        // Format of the pixels in Mips; decided on the worker so a BC request can fall back to uncompressed.
+        nvrhi::Format Format = nvrhi::Format::UNKNOWN;
     };
 
     class Image : public Asset, public std::enable_shared_from_this<Image>
@@ -102,9 +104,15 @@ namespace Eppo
         explicit Image(const ImageSpecification& spec);
         explicit Image(const ImageSpecification& spec, void* ExistingImage);
 
-        static auto DecodeImageData(const ImageSource& source, MipGenerationMode mipMode, ImageTaskResult& result) -> void;
-        auto SelectFormat(uint32_t channels, bool isHdr = false) -> nvrhi::Format;
-        [[nodiscard]] constexpr auto GetStride(nvrhi::Format format) const -> uint32_t;
+        // Worker-thread half of Create(spec, source): decodes, builds mips and, for a BC target, loads or encodes
+        // the compressed chain. Always sets result.Format.
+        static auto LoadImageData(
+            const ImageSource& source, nvrhi::Format requestedFormat, MipGenerationMode mipMode, const std::string& debugName,
+            ImageTaskResult& result
+        ) -> void;
+        static auto DecodeImageData(const Buffer& encoded, MipGenerationMode mipMode, ImageTaskResult& result) -> bool;
+        static auto SelectFormat(uint32_t channels, bool isHdr = false) -> nvrhi::Format;
+        [[nodiscard]] auto GetStride(nvrhi::Format format) const -> uint32_t;
 
     private:
         ImageSpecification m_Specification;
