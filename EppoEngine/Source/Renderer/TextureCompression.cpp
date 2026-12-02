@@ -1,8 +1,6 @@
 #include "pch.h"
 #include "Renderer/TextureCompression.h"
 
-#include <mutex>
-
 #include <bc7enc_rdo/bc7decomp.h>
 #include <bc7enc_rdo/bc7enc.h>
 #include <bc7enc_rdo/rgbcx.h>
@@ -37,6 +35,7 @@ namespace Eppo::TextureCompression
             -> void
         {
             const uint8_t* pixels = mip.Pixels.Data();
+
             for (uint32_t y = 0; y < BlockDimension; y++)
             {
                 const uint32_t sourceY = glm::min(blockY * BlockDimension + y, mip.Height - 1);
@@ -62,6 +61,7 @@ namespace Eppo::TextureCompression
             };
 
             std::array<uint8_t, PixelsPerBlock * 4> block{};
+
             for (uint32_t by = 0; by < blocksY; by++)
             {
                 for (uint32_t bx = 0; bx < blocksX; bx++)
@@ -138,6 +138,7 @@ namespace Eppo::TextureCompression
         bc7enc_compress_block_params bc7Params{};
         bc7enc_compress_block_params_init(&bc7Params);
         bc7Params.m_uber_level = Bc7UberLevel;
+
         if (format == nvrhi::Format::BC7_UNORM)
             bc7enc_compress_block_params_init_linear_weights(&bc7Params);
 
@@ -147,6 +148,7 @@ namespace Eppo::TextureCompression
             .Format = format,
         };
         result.Mips.reserve(source.Mips.size());
+
         for (const auto& mip : source.Mips)
             result.Mips.emplace_back(CompressMip(mip, format, bc7Params));
 
@@ -168,6 +170,7 @@ namespace Eppo::TextureCompression
         const uint32_t blocksY = (mip.Height + BlockDimension - 1) / BlockDimension;
 
         std::array<uint8_t, PixelsPerBlock * 4> block{};
+
         for (uint32_t by = 0; by < blocksY; by++)
         {
             for (uint32_t bx = 0; bx < blocksX; bx++)
@@ -181,6 +184,7 @@ namespace Eppo::TextureCompression
                         block[i * 4 + 2] = 0;
                         block[i * 4 + 3] = 255;
                     }
+
                     rgbcx::unpack_bc5(input, block.data(), 0, 1, 4);
                 }
                 else

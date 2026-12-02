@@ -60,6 +60,7 @@ namespace
         bytes[12] = static_cast<char>(width);
         bytes[14] = static_cast<char>(height);
         bytes[16] = 24;
+
         for (uint32_t y = 0; y < height; y++)
         {
             for (uint32_t x = 0; x < width; x++)
@@ -86,6 +87,7 @@ namespace
         [[nodiscard]] auto EntryCount() const -> size_t
         {
             size_t count = 0;
+
             for (const auto& entry : std::filesystem::directory_iterator(m_Directory.Path()))
                 count += entry.path().extension() == ".etex" ? 1 : 0;
             return count;

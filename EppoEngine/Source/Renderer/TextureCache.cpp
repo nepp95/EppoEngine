@@ -6,9 +6,6 @@
 #include "Core/Buffer/FileStreamWriter.h"
 #include "Renderer/TextureCompression.h"
 
-#include <mutex>
-#include <thread>
-
 namespace Eppo
 {
     namespace

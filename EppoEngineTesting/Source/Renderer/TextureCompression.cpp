@@ -72,6 +72,7 @@ namespace
     [[nodiscard]] auto MaxChannelError(const ImageMipData& a, const ImageMipData& b, const uint32_t channels) -> uint32_t
     {
         uint32_t maxError = 0;
+
         for (uint32_t y = 0; y < a.Height; y++)
         {
             for (uint32_t x = 0; x < a.Width; x++)
@@ -92,6 +93,7 @@ namespace
     [[nodiscard]] auto MeanChannelError(const ImageMipData& a, const ImageMipData& b, const uint32_t channels) -> double
     {
         double total = 0.0;
+
         for (uint32_t y = 0; y < a.Height; y++)
         {
             for (uint32_t x = 0; x < a.Width; x++)
@@ -199,6 +201,7 @@ TEST(Core, TextureCompression_Bc5RoundTripKeepsRedAndGreen)
 TEST(Core, TextureCompression_CompressesEveryMipIncludingSubBlockSizes)
 {
     ImageTaskResult chain{ .Channels = 4, .IsHdr = false, .Format = nvrhi::Format::RGBA8_UNORM };
+
     for (uint32_t size = 8; size >= 1; size /= 2)
     {
         chain.Mips.emplace_back(MakeMip(

@@ -9,8 +9,6 @@
 #include "Renderer/TextureCache.h"
 #include "Renderer/TextureCompression.h"
 
-#include <chrono>
-
 #include <stb_image.h>
 #include <stb_image_resize2.h>
 
@@ -452,6 +450,7 @@ namespace Eppo
         // Read the encoded file up front: the cache key hashes these bytes, and stb decodes from memory either way.
         std::vector<char> fileBytes;
         Buffer encoded;
+
         if (path)
         {
             fileBytes = FS::ReadBytes(*path);

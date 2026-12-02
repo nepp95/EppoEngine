@@ -34,6 +34,7 @@ namespace
     [[nodiscard]] auto MakeCompressedChain() -> ImageTaskResult
     {
         ImageTaskResult chain{ .Channels = 4, .IsHdr = false, .Format = nvrhi::Format::BC7_UNORM_SRGB };
+
         for (uint32_t size = 8; size >= 4; size /= 2)
         {
             const uint64_t bytes = TextureCompression::GetMipDataSize(chain.Format, size, size);
@@ -43,8 +44,10 @@ namespace
                 .Height = size,
                 .RowPitch = TextureCompression::GetRowPitch(chain.Format, size),
             };
+
             for (uint64_t i = 0; i < bytes; i++)
                 mip.Pixels.Data()[i] = static_cast<uint8_t>(i * 7 + size);
+
             chain.Mips.emplace_back(std::move(mip));
         }
 
@@ -153,6 +156,7 @@ TEST(Core, TextureCache_StoreThenLoad)
     // Storing the same key again replaces the entry atomically and leaves no temp files behind.
     EP_REQUIRE(TextureCache::Store(key, chain));
     size_t fileCount = 0;
+
     for ([[maybe_unused]] const auto& entry : std::filesystem::directory_iterator(TextureCache::GetDirectory()))
         fileCount++;
     EXPECT_EQ(1u, fileCount);
