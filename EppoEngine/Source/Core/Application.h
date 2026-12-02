@@ -35,8 +35,8 @@ namespace Eppo
         RendererAPI RendererAPI = RendererAPI::Vulkan;
 
         std::string Title = "EppoEngine";
-        uint32_t Width = 1600;
-        uint32_t Height = 900;
+        uint32_t Width = 1920;
+        uint32_t Height = 1080;
         bool VSync = false;
         bool Fullscreen = false;
         bool Decorated = true;

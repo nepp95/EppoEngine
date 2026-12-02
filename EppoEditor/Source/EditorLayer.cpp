@@ -31,7 +31,7 @@ namespace Eppo
         m_PanelManager->AddPanel<LogPanel>(LOG_PANEL, true);
         m_PanelManager->AddPanel<SceneSettingsPanel>(SCENE_SETTINGS_PANEL, true);
         if constexpr (GpuMemoryTracker::IsEnabled)
-            m_PanelManager->AddPanel<GpuMemoryPanel>(GPU_MEMORY_PANEL, false);
+            m_PanelManager->AddPanel<GpuMemoryPanel>(GPU_MEMORY_PANEL, true);
 
         // Route scene opening through EditorLayer so scripting is rebuilt and the
         // editor/active scene bookkeeping stays authoritative.
@@ -286,8 +286,7 @@ namespace Eppo
                 if (ImGui::MenuItem("Content Browser", nullptr, m_PanelManager->IsPanelOpen(CONTENT_BROWSER_PANEL)))
                     m_PanelManager->TogglePanel(CONTENT_BROWSER_PANEL);
 
-                if (GpuMemoryTracker::IsEnabled &&
-                    ImGui::MenuItem("GPU Memory", nullptr, m_PanelManager->IsPanelOpen(GPU_MEMORY_PANEL)))
+                if (GpuMemoryTracker::IsEnabled && ImGui::MenuItem("GPU Memory", nullptr, m_PanelManager->IsPanelOpen(GPU_MEMORY_PANEL)))
                     m_PanelManager->TogglePanel(GPU_MEMORY_PANEL);
 
                 if (ImGui::MenuItem("Log", nullptr, m_PanelManager->IsPanelOpen(LOG_PANEL)))
@@ -959,7 +958,9 @@ namespace Eppo
             const bool clicked = button.Enabled && inside && ImGui::IsItemClicked();
 
             if (held)
-                drawList->AddRectFilled(p0, p1, ImGui::GetColorU32(ImGui::ColorConvertFloat4ToU32(Theme::Accent), 0.90f), rounding, corners);
+                drawList->AddRectFilled(
+                    p0, p1, ImGui::GetColorU32(ImGui::ColorConvertFloat4ToU32(Theme::Accent), 0.90f), rounding, corners
+                );
             else if (hovered)
                 drawList->AddRectFilled(p0, p1, ImGui::GetColorU32(ImVec4(1.0f, 1.0f, 1.0f, 0.14f)), rounding, corners);
 
