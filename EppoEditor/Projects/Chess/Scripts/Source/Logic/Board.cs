@@ -235,13 +235,19 @@ namespace Chess.Logic
         }
 
         // Identifies a position for repetition checks: placement, side, rights and
-        // en passant target (the move counters don't matter).
+        // en passant target (the move counters don't matter). The target only counts
+        // when an en passant capture is actually legal; otherwise the position is the
+        // same as one without it.
         public string PositionKey()
         {
+            int enPassant = EnPassantSquare;
+            if (enPassant != Square.None && !MoveGenerator.GenerateLegal(this, capturesOnly: true).Exists(m => m.IsEnPassant))
+                enPassant = Square.None;
+
             var sb = new StringBuilder(80);
             foreach (int piece in Squares)
                 sb.Append((char)('A' + piece));
-            sb.Append((int)SideToMove).Append(CastlingRights).Append(':').Append(EnPassantSquare);
+            sb.Append((int)SideToMove).Append(CastlingRights).Append(':').Append(enPassant);
             return sb.ToString();
         }
 
