@@ -513,9 +513,11 @@ def main():
         write_glb(MESH_DIR / (name + ".glb"), build(), mat)
 
     registry = json.loads(REGISTRY_PATH.read_text()) if REGISTRY_PATH.exists() else {"Assets": []}
-    generated = {"Meshes\\" + name + ".glb" for name in meshes}
-    assets = [a for a in registry["Assets"] if a["Filepath"] not in generated]
-    assets += [{"Filepath": "Meshes\\" + name + ".glb", "Handle": handle_for(name), "Type": "Mesh"} for name in meshes]
+    # The editor writes "/" (and older registries "\\"); compare normalised so
+    # re-running never leaves a stale duplicate of a generated entry.
+    generated = {"Meshes/" + name + ".glb" for name in meshes}
+    assets = [a for a in registry["Assets"] if a["Filepath"].replace("\\", "/") not in generated]
+    assets += [{"Filepath": "Meshes/" + name + ".glb", "Handle": handle_for(name), "Type": "Mesh"} for name in meshes]
     assets.sort(key=lambda a: a["Filepath"])
     REGISTRY_PATH.write_text(json.dumps({"Assets": assets}, indent=4) + "\n")
 
