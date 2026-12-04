@@ -53,6 +53,24 @@ namespace Eppo
         return GetDevice()->waitForIdle();
     }
 
+    auto DeviceManager::CheckDeviceLost() -> bool
+    {
+        if (!m_DeviceLost && PollDeviceLost())
+            OnDeviceLost();
+
+        return m_DeviceLost;
+    }
+
+    auto DeviceManager::OnDeviceLost() -> void
+    {
+        if (m_DeviceLost)
+            return;
+
+        m_DeviceLost = true;
+        Log::Error("The GPU device was lost. Rendering has stopped and the application will close.");
+        ReportDeviceLost();
+    }
+
     auto DeviceManager::InitRenderer() -> void
     {
         // Shader binding layouts need the published Renderer's descriptor manager during Init().

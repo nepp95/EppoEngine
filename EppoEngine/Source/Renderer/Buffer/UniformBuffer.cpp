@@ -2,6 +2,7 @@
 #include "Renderer/Buffer/UniformBuffer.h"
 
 #include "Renderer/DeviceManager.h"
+#include "Renderer/GpuMemoryTracker.h"
 
 namespace Eppo
 {
@@ -56,6 +57,6 @@ namespace Eppo
             .cpuAccess = nvrhi::CpuAccessMode::Write,
         };
 
-        m_Buffer = device->createBuffer(bufferDesc);
+        m_Buffer = GpuMemoryTracker::Track(device->createBuffer(bufferDesc));
     }
 }

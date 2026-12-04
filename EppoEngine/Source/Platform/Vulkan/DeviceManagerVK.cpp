@@ -3,6 +3,7 @@
 
 #include "Platform/Vulkan/Vulkan.h"
 #include "Platform/Vulkan/VulkanSwapchain.h"
+#include "Renderer/GpuMemoryTracker.h"
 #include "Renderer/GpuProfiler.h"
 
 #include <GLFW/glfw3.h>
@@ -27,6 +28,7 @@ namespace Eppo
     {
         WaitIdle();
         GpuProfiler::Shutdown();
+        GpuMemoryTracker::Clear();
 
         m_Renderer = nullptr;
         m_Swapchain = nullptr;

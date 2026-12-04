@@ -1,4 +1,4 @@
-#include "Includes/lighting.hlsli"
+#include "Includes/brdf.hlsli"
 #include "Includes/platform.hlsli"
 #include "Includes/ibl_cube.hlsli"
 
@@ -6,6 +6,10 @@ struct PushConstants
 {
     float Roughness;
     float EnvMapSize;
+    // Radiance above this luminance is clamped before integration. With a directional light standing in for the
+    // sun, this keeps the sun disk of an HDR skybox out of the (unshadowed) image based lighting.
+    float MaxLuminance;
+    float SourceMipBias; // unused here; shared layout with iblPrefilter
 };
 PUSH_CONSTANTS
 ConstantBuffer<PushConstants> uPC : register(b0, space0);
@@ -13,11 +17,11 @@ ConstantBuffer<PushConstants> uPC : register(b0, space0);
 TextureCube uEnvMap : register(t0, space0);
 SamplerState uSampler : register(s0, space0);
 
-struct Varyings
+float3 ClampRadiance(const float3 radiance)
 {
-    float4 Position : SV_Position;
-    float3 LocalDir : TEXCOORD0;
-};
+    const float luminance = Luminance(radiance);
+    return luminance > uPC.MaxLuminance ? radiance * (uPC.MaxLuminance / luminance) : radiance;
+}
 
 float3 CubeFaceDirection(uint face, float2 uv)
 {
@@ -39,7 +43,7 @@ CubeFaceVaryings VSMain(uint vertexID : SV_VertexID, uint instanceID : SV_Instan
     return BuildCubeFaceVertex(vertexID, instanceID);
 }
 
-float4 PSMain(Varyings input) : SV_Target
+float4 PSMain(const CubeFaceVaryings input) : SV_Target
 {
     const float3 N = normalize(input.LocalDir);
     const uint sourceSize = 32u;
@@ -60,7 +64,7 @@ float4 PSMain(Varyings input) : SV_Target
                 const float3 sampleDir = CubeFaceDirection(face, uv);
                 const float solidAngleWeight = rcp(pow(1.0 + dot(uv, uv), 1.5));
                 const float weight = max(dot(N, sampleDir), 0.0) * solidAngleWeight;
-                irradiance += uEnvMap.SampleLevel(uSampler, sampleDir, sourceMipLevel).rgb * weight;
+                irradiance += ClampRadiance(uEnvMap.SampleLevel(uSampler, sampleDir, sourceMipLevel).rgb) * weight;
                 totalWeight += weight;
             }
         }

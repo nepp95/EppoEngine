@@ -72,6 +72,10 @@ namespace Eppo
         EP_PROFILE_FN("Swapchain::BeginFrame");
         EP_ASSERT(!m_FrameActive, "BeginFrame was called while a swapchain frame is already active!");
 
+        const auto& dm = std::static_pointer_cast<DeviceManagerVK>(DeviceManager::Get());
+        if (dm->IsDeviceLost())
+            return false;
+
         const auto [width, height] = GetWindowFramebufferSize();
         if (width == 0 || height == 0)
             return false;
@@ -79,7 +83,6 @@ namespace Eppo
         if (width != m_Width || height != m_Height)
             m_ResizePending = true;
 
-        const auto& dm = std::static_pointer_cast<DeviceManagerVK>(DeviceManager::Get());
         VkDevice device = dm->GetLogicalDevice()->GetNative();
         nvrhi::vulkan::IDevice* vkNvrhiDevice = dm->GetDevice()->getNativeObject(nvrhi::ObjectTypes::Nvrhi_VK_Device);
 
@@ -106,6 +109,12 @@ namespace Eppo
             {
                 m_ResizePending = true;
                 continue;
+            }
+
+            if (result == VK_ERROR_DEVICE_LOST)
+            {
+                dm->OnDeviceLost();
+                return false;
             }
 
             if (result == VK_SUBOPTIMAL_KHR)
@@ -161,6 +170,12 @@ namespace Eppo
         {
             m_ResizePending = true;
             return true;
+        }
+
+        if (result == VK_ERROR_DEVICE_LOST)
+        {
+            dm->OnDeviceLost();
+            return false;
         }
 
         Log::Error(LogSource::Vulkan, "Failed to present a swapchain image: VkResult {}", static_cast<int32_t>(result));

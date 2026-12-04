@@ -2,6 +2,7 @@
 #include "Renderer/RenderCommandBuffer.h"
 
 #include "Renderer/DeviceManager.h"
+#include "Renderer/GpuMemoryTracker.h"
 
 namespace Eppo
 {
@@ -19,6 +20,13 @@ namespace Eppo
         EP_ASSERT(frameIndex < m_CommandLists.size());
         EP_ASSERT(m_ActiveFrameIndex == UINT32_MAX);
         m_ActiveFrameIndex = frameIndex;
+
+        // A lost device cannot resolve timer queries; each read would fail and log an error.
+        if (m_FrameSubmitted.at(frameIndex) && dm->CheckDeviceLost())
+        {
+            m_SubmittedNamedTimerQueries.at(frameIndex).clear();
+            m_FrameSubmitted.at(frameIndex) = false;
+        }
 
         if (m_FrameSubmitted.at(frameIndex))
         {
@@ -160,7 +168,7 @@ namespace Eppo
 
         for (size_t i = previousCount; i < frameCount; i++)
         {
-            m_CommandLists.at(i) = device->createCommandList();
+            m_CommandLists.at(i) = GpuMemoryTracker::Track(device->createCommandList());
             m_TimerQueries.at(i) = device->createTimerQuery();
         }
     }

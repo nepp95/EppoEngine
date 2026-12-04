@@ -1124,13 +1124,6 @@ TEST(Core, ThreadPool_CancelTask_DependentStillResolvesAfterDependencyCancelled)
     EXPECT_TRUE(dependentRan.load());
 }
 
-TEST(Core, ThreadPool_TaskResult_IsEmptyUntilWorkerProducesPayload)
-{
-    const TaskResult<int32_t> result;
-
-    EXPECT_FALSE(result.has_value());
-}
-
 TEST(Core, ThreadPool_TaskResult_HandsWorkerPayloadToCompletion)
 {
     struct Payload

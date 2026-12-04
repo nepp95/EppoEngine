@@ -3,6 +3,7 @@
 
 #include "Renderer/DescriptorManager.h"
 #include "Renderer/DeviceManager.h"
+#include "Renderer/GpuMemoryTracker.h"
 #include "Renderer/Renderer.h"
 
 #include <glm/glm.hpp>
@@ -56,7 +57,7 @@ namespace Eppo
         EP_ASSERT(m_FontSampler);
 
         // Command list
-        m_CommandList = device->createCommandList();
+        m_CommandList = GpuMemoryTracker::Track(device->createCommandList());
     }
 
     auto ImGuiRenderer::Resize() -> void
@@ -88,7 +89,7 @@ namespace Eppo
             .debugName = "ImGui Font Texture",
         };
 
-        m_FontTexture = device->createTexture(textureDesc);
+        m_FontTexture = GpuMemoryTracker::Track(device->createTexture(textureDesc));
         EP_ASSERT(m_FontTexture);
 
         m_CommandList->open();
@@ -337,7 +338,7 @@ namespace Eppo
             .keepInitialState = true,
         };
 
-        return device->createBuffer(bufferDesc);
+        return GpuMemoryTracker::Track(device->createBuffer(bufferDesc));
     }
 
     auto ImGuiRenderer::GetOrCreateRenderPass(const Ref<Swapchain>& swapchain) -> const Ref<RenderPass>&

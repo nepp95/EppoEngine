@@ -5,6 +5,7 @@
 #include "Asset/AssetManager.h"
 #include "Project/Project.h"
 #include "Renderer/Image.h"
+#include "Renderer/TextureCache.h"
 
 #include <chrono>
 #include <thread>
@@ -50,6 +51,52 @@ namespace
         bytes.insert(bytes.end(), { static_cast<char>(32), static_cast<char>(96), static_cast<char>(160), static_cast<char>(224) });
         return bytes;
     }
+
+    // Uncompressed 24-bit TGA of any size with a simple gradient, for block-aligned sizes.
+    [[nodiscard]] auto MakeTgaBytes(const uint8_t width, const uint8_t height) -> std::vector<char>
+    {
+        std::vector<char> bytes(18, 0);
+        bytes[2] = 2;
+        bytes[12] = static_cast<char>(width);
+        bytes[14] = static_cast<char>(height);
+        bytes[16] = 24;
+
+        for (uint32_t y = 0; y < height; y++)
+        {
+            for (uint32_t x = 0; x < width; x++)
+                bytes.insert(bytes.end(), { static_cast<char>(x * 30), static_cast<char>(y * 30), static_cast<char>(90) });
+        }
+        return bytes;
+    }
+
+    // Enables the texture cache in a scratch directory for one test; Project::New does not configure it.
+    class ScopedTextureCache
+    {
+    public:
+        ScopedTextureCache()
+            : m_Previous(TextureCache::GetDirectory())
+        {
+            TextureCache::Configure(m_Directory.Path());
+        }
+
+        ~ScopedTextureCache() { TextureCache::Configure(m_Previous); }
+
+        ScopedTextureCache(const ScopedTextureCache&) = delete;
+        auto operator=(const ScopedTextureCache&) -> ScopedTextureCache& = delete;
+
+        [[nodiscard]] auto EntryCount() const -> size_t
+        {
+            size_t count = 0;
+
+            for (const auto& entry : std::filesystem::directory_iterator(m_Directory.Path()))
+                count += entry.path().extension() == ".etex" ? 1 : 0;
+            return count;
+        }
+
+    private:
+        std::filesystem::path m_Previous;
+        Testing::TempDir m_Directory;
+    };
 
     // 1x1 RADIANCE HDR (matches the Image suite's fixture) -> RGBA32_FLOAT.
     [[nodiscard]] auto MakeHdrBytes() -> std::vector<char>
@@ -144,4 +191,72 @@ TEST(Renderer, ImportTexture_HdrFile_LoadsAsFloatImage)
     EXPECT_EQ(1u, image->GetWidth());
     EXPECT_EQ(1u, image->GetHeight());
     EXPECT_TRUE(image->GetFormat() == nvrhi::Format::RGBA32_FLOAT);
+}
+
+TEST(Renderer, ImportTexture_WithTextureCache_CompressesToBc7WithFullMipChain)
+{
+    if (!Testing::AppHarness::IsAvailable())
+        return;
+
+    ScopedTextureCache cache;
+    const auto bytes = MakeTgaBytes(8, 8);
+
+    {
+        TextureProjectFixture fixture;
+        const AssetHandle handle = fixture.Register(703, "bc7.tga", bytes);
+        const Ref<Image> image = fixture.Manager()->GetOrLoadAsset<Image>(handle);
+
+        EP_REQUIRE(image != nullptr);
+        EP_REQUIRE(WaitForImage(image));
+        EXPECT_TRUE(image->GetFormat() == nvrhi::Format::BC7_UNORM_SRGB);
+        EXPECT_EQ(8u, image->GetWidth());
+        EXPECT_EQ(4u, image->GetMipLevels());
+        EXPECT_EQ(1u, cache.EntryCount());
+    }
+
+    // A second import of the same bytes is served from the cache entry written above.
+    {
+        TextureProjectFixture fixture;
+        const AssetHandle handle = fixture.Register(704, "bc7-again.tga", bytes);
+        const Ref<Image> image = fixture.Manager()->GetOrLoadAsset<Image>(handle);
+
+        EP_REQUIRE(image != nullptr);
+        EP_REQUIRE(WaitForImage(image));
+        EXPECT_TRUE(image->GetFormat() == nvrhi::Format::BC7_UNORM_SRGB);
+        EXPECT_EQ(4u, image->GetMipLevels());
+        EXPECT_EQ(1u, cache.EntryCount());
+    }
+}
+
+TEST(Renderer, ImportTexture_WithTextureCache_UnalignedSizeFallsBackToSrgba)
+{
+    if (!Testing::AppHarness::IsAvailable())
+        return;
+
+    ScopedTextureCache cache;
+    TextureProjectFixture fixture;
+    const AssetHandle handle = fixture.Register(705, "odd.tga", MakeTgaBytes());
+    const Ref<Image> image = fixture.Manager()->GetOrLoadAsset<Image>(handle);
+
+    EP_REQUIRE(image != nullptr);
+    EP_REQUIRE(WaitForImage(image));
+    EXPECT_TRUE(image->GetFormat() == nvrhi::Format::SRGBA8_UNORM);
+    EXPECT_EQ(0u, cache.EntryCount());
+}
+
+TEST(Renderer, ImportTexture_WithTextureCache_HdrStaysFloat)
+{
+    if (!Testing::AppHarness::IsAvailable())
+        return;
+
+    ScopedTextureCache cache;
+    TextureProjectFixture fixture;
+    const AssetHandle handle = fixture.Register(706, "sky-cached.hdr", MakeHdrBytes());
+    const Ref<Image> image = fixture.Manager()->GetOrLoadAsset<Image>(handle);
+
+    EP_REQUIRE(image != nullptr);
+    EP_REQUIRE(WaitForImage(image));
+    EXPECT_TRUE(image->GetFormat() == nvrhi::Format::RGBA32_FLOAT);
+    EXPECT_EQ(1u, image->GetMipLevels());
+    EXPECT_EQ(0u, cache.EntryCount());
 }

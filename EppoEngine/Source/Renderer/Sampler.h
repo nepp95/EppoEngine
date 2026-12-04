@@ -15,6 +15,9 @@ namespace Eppo
         bool MagFilter = true;
         bool MipFilter = true;
         float MaxAnisotropy = 1.0f;
+        // Comparison samplers return the fraction of filtered taps passing a depth test (SampleCmp), the
+        // hardware path for filtered shadow lookups. The reference passes when it is less than the stored depth.
+        bool Comparison = false;
 
         [[nodiscard]] auto GetKey() const -> uint64_t
         {
@@ -24,6 +27,7 @@ namespace Eppo
             key |= static_cast<uint64_t>(MinFilter) << 24;
             key |= static_cast<uint64_t>(MagFilter) << 25;
             key |= static_cast<uint64_t>(MipFilter) << 26;
+            key |= static_cast<uint64_t>(Comparison) << 27;
             key |= static_cast<uint64_t>(std::bit_cast<uint32_t>(MaxAnisotropy)) << 32;
             return key;
         }

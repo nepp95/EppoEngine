@@ -1,13 +1,14 @@
 # Adding a script internal call
 
 Every native↔managed call the C# side makes crosses four coordinated edits. Miss
-the registration-table entry and the name resolves to a **null function pointer**
-at call time (not a compile or load error), so this is the classic footgun.
+the registration-table entry and `InternalCalls.Get` throws
+`InvalidOperationException` ("Internal call '…' is not registered") when a
+script makes the call. It is not a compile or load error, so this is the classic
+footgun.
 
-Conventions (see the `eppo-scripting-integration` skill): structs are passed by
-pointer, the entity UUID is the first argument, and the live scene is resolved
-through `ScriptEngine`'s scene context. `InternalCalls.cs` is the sole unsafe hub
-on the managed side.
+Conventions: structs are passed by pointer, the entity UUID is the first argument,
+and the live scene is resolved through `ScriptEngine`'s scene context.
+`InternalCalls.cs` is the sole unsafe hub on the managed side.
 
 ## The four edits
 
@@ -17,9 +18,9 @@ on the managed side.
    the error path `Log::` rather than silently returning.
 
 2. **`ScriptGlue.cpp` — the registration table.** Add
-   `{ "TComponent_GetX", reinterpret_cast<void*>(&TComponent_GetX) }` to the map
-   at the bottom of the file. The **string** here is the lookup key C# uses — it
-   must match step 3 exactly.
+   `{ "TComponent_GetX", reinterpret_cast<void*>(&TComponent_GetX) }` to the
+   `calls` array in `ScriptGlue::GetInternalCalls` at the bottom of the file.
+   The **string** here is the lookup key C# uses — it must match step 3 exactly.
 
 3. **`EppoScriptCore/Source/Core/InternalCalls.cs` — the shim.** Add the
    `delegate* unmanaged[Cdecl]<…>` call that does `Get("TComponent_GetX")` with

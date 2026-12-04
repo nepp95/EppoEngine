@@ -50,6 +50,10 @@ namespace Eppo
         EP_PROFILE_FN("Swapchain::BeginFrame");
         EP_ASSERT(!m_FrameActive, "BeginFrame was called while a swapchain frame is already active!");
 
+        const auto& dm = DeviceManager::Get();
+        if (dm->CheckDeviceLost())
+            return false;
+
         const auto [width, height] = GetWindowFramebufferSize();
         if (width == 0 || height == 0)
             return false;
@@ -60,7 +64,6 @@ namespace Eppo
         if (m_ResizePending)
             Resize();
 
-        const auto& dm = DeviceManager::Get();
         auto& frame = m_FrameSyncData.at(m_CurrentFrameIndex);
         if (frame.InFlight)
         {
@@ -101,6 +104,12 @@ namespace Eppo
 
         if (SUCCEEDED(result))
             return true;
+
+        if (result == DXGI_ERROR_DEVICE_REMOVED || result == DXGI_ERROR_DEVICE_RESET || dm->CheckDeviceLost())
+        {
+            dm->OnDeviceLost();
+            return false;
+        }
 
         Log::Error(LogSource::DX12, "Failed to present a swapchain image: HRESULT 0x{:08X}", static_cast<uint32_t>(result));
         return false;

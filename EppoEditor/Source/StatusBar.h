@@ -9,6 +9,9 @@ namespace Eppo
     class StatusBar
     {
     public:
+        // Height of the strip reserved at the bottom of the dockspace host window.
+        static auto GetHeight() -> float;
+
         auto Render() -> void;
 
     private:

@@ -25,8 +25,9 @@ namespace Eppo
         };
 
         constexpr std::array s_ShaderStages{
-            ShaderStage{ .Type = nvrhi::ShaderType::Vertex, .TargetProfile = L"vs_6_6", .CacheSuffix = "vert" },
-            ShaderStage{ .Type = nvrhi::ShaderType::Pixel,  .TargetProfile = L"ps_6_6", .CacheSuffix = "frag" },
+            ShaderStage{ .Type = nvrhi::ShaderType::Vertex,  .TargetProfile = L"vs_6_6", .CacheSuffix = "vert" },
+            ShaderStage{ .Type = nvrhi::ShaderType::Pixel,   .TargetProfile = L"ps_6_6", .CacheSuffix = "frag" },
+            ShaderStage{ .Type = nvrhi::ShaderType::Compute, .TargetProfile = L"cs_6_6", .CacheSuffix = "comp" },
         };
 
         auto FindStage(const nvrhi::ShaderType type) -> const ShaderStage&
@@ -61,6 +62,14 @@ namespace Eppo
             for (const auto& stage : s_ShaderStages)
                 if (source.find(Utils::ShaderEntryPoint(stage.Type)) != std::string::npos)
                     stages.push_back(stage.Type);
+
+            // A source is either a graphics program (vertex + pixel) or a single compute kernel, never both.
+            if (std::ranges::find(stages, nvrhi::ShaderType::Compute) != stages.end() && stages.size() > 1)
+            {
+                Log::Error("A shader source may not define both graphics and compute entry points.");
+                return {};
+            }
+
             return stages;
         }
 
@@ -216,6 +225,10 @@ namespace Eppo
                     return "VSMain";
                 case nvrhi::ShaderType::Pixel:
                     return "PSMain";
+                case nvrhi::ShaderType::Compute:
+                    return "CSMain";
+                default:
+                    break;
             }
 
             EP_ASSERT(false);
@@ -229,7 +242,6 @@ namespace Eppo
         Log::Info("Loading shader '{}'", m_Specification.Name);
 
         EP_ASSERT(DeviceManager::Get()->GetParams().API != RendererAPI::None);
-        EP_ASSERT(!m_Specification.IsCompute);
     }
 
     auto Shader::CompileOrGetCache() -> bool
@@ -491,9 +503,7 @@ namespace Eppo
             attributeDesc.isInstanced = false;
         }
 
-        m_InputLayout = device->createInputLayout(
-            attributeDescs.data(), static_cast<uint32_t>(attributeDescs.size()), m_ShaderHandles.at(nvrhi::ShaderType::Vertex)
-        );
+        m_InputLayout = device->createInputLayout(attributeDescs.data(), static_cast<uint32_t>(attributeDescs.size()));
     }
 
     auto Shader::CreateBindingLayout() -> void
