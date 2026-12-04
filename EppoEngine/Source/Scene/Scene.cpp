@@ -363,9 +363,10 @@ namespace Eppo
             return; // No camera to render through (already warned on runtime start).
 
         const auto& camera = cameraEntity.GetComponent<CameraComponent>().Camera;
-        const auto& transform = cameraEntity.GetComponent<TransformComponent>();
 
-        sceneRenderer->BeginScene(camera, transform.GetTransform());
+        // World transform, so a parented camera follows its parent (and matches
+        // CameraComponent_ScreenPointToRay).
+        sceneRenderer->BeginScene(camera, GetWorldTransform(cameraEntity));
         RenderScene(sceneRenderer);
         sceneRenderer->EndScene();
     }

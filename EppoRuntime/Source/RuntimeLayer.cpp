@@ -67,6 +67,10 @@ namespace Eppo
         if (const auto& imguiLayer = Application::Get().GetImGuiLayer())
             imguiLayer->SetClearMainSwapchainTarget(false);
 
+        // Same default as editor play mode, set before OnRuntimeStart so a script's
+        // OnCreate can still override it. Escape quits, so the cursor is never trapped.
+        Application::Get().GetWindow()->SetCursorMode(CursorMode::Disabled);
+
         m_Scene->OnRuntimeStart();
         m_RuntimeStarted = true;
         m_StartupComplete = true;
