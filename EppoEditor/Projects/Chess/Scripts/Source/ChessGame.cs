@@ -34,6 +34,7 @@ namespace Chess
         private Task<Move?>? m_BotTask;
         private int m_GameNumber;
         private float m_BotWait;
+        private bool m_BotFailed;
         private bool m_ResultShown;
 
         private PieceColor PlayerColor => PlayerIsWhite ? PieceColor.White : PieceColor.Black;
@@ -99,6 +100,7 @@ namespace Chess
             m_Game = new Game();
             m_Bot = new Bot { Depth = Math.Clamp(BotDepth, 1, 5) };
             m_BotTask = null;
+            m_BotFailed = false;
             m_Selected = Square.None;
             m_ResultShown = false;
 
@@ -148,6 +150,10 @@ namespace Chess
 
         private void UpdateBot(float timestep)
         {
+            // A crash would repeat on the same position; wait for R instead of retrying.
+            if (m_BotFailed)
+                return;
+
             if (m_BotTask == null)
             {
                 // Search a copy on a worker thread so a slow move never stalls a frame.
@@ -168,7 +174,10 @@ namespace Chess
             m_BotTask = null;
 
             if (task.IsFaulted)
-                Log.Error($"Chess: the bot crashed: {task.Exception?.GetBaseException().Message}");
+            {
+                m_BotFailed = true;
+                Log.Error($"Chess: the bot crashed: {task.Exception?.GetBaseException().Message}. Press R to start a new game.");
+            }
             else if (task.Result.HasValue)
                 Play(task.Result.Value);
         }
