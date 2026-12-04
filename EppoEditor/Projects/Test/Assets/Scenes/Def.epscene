@@ -1,10 +1,19 @@
 {
     "Scene": {
+        "AmbientOcclusion": {
+            "Enabled": true,
+            "Falloff": 0.6,
+            "Intensity": 1.0,
+            "Power": 1.5,
+            "Quality": 2,
+            "Radius": 0.5
+        },
+        "AntiAliasing": {
+            "Mode": 1
+        },
         "Bloom": {
-            "Intensity": 0.55,
-            "Knee": 0.25,
-            "Radius": 1.0,
-            "Threshold": 0.5
+            "Intensity": 0.04,
+            "Radius": 1.0
         },
         "Entities": [
             {
@@ -562,7 +571,8 @@
                         0.8999999761581421,
                         0.699999988079071
                     ],
-                    "Intensity": 8.0
+                    "Intensity": 3953038.75,
+                    "Range": 10.0
                 },
                 "TagComponent": {
                     "Tag": "Start Light"
@@ -595,7 +605,8 @@
                         0.699999988079071,
                         1.0
                     ],
-                    "Intensity": 10.0
+                    "Intensity": 4941298.0,
+                    "Range": 10.0
                 },
                 "TagComponent": {
                     "Tag": "Goal Light"
@@ -711,12 +722,13 @@
             },
             {
                 "DirectionalLightComponent": {
+                    "AngularDiameter": 0.53,
                     "Color": [
                         1.0,
                         0.672358512878418,
                         0.29361701011657715
                     ],
-                    "Intensity": 1.0
+                    "Intensity": 39321.6015625
                 },
                 "IDComponent": {
                     "ID": 14584937119869564110
@@ -772,7 +784,18 @@
             }
         ],
         "Environment": {
-            "AmbientIntensity": 0.2,
+            "Atmosphere": {
+                "GroundAlbedo": [
+                    0.3,
+                    0.3,
+                    0.3
+                ],
+                "MieAnisotropy": 0.8,
+                "MieScale": 1.0,
+                "OzoneScale": 1.0,
+                "RayleighScale": 1.0
+            },
+            "ClampSkyboxSun": true,
             "GroundColor": [
                 0.20000000298023224,
                 0.17000000178813934,
@@ -783,6 +806,8 @@
                 0.6600000262260437,
                 0.6700000166893005
             ],
+            "Intensity": 7864.3203125,
+            "PhysicalSky": false,
             "SkyboxHandle": 9446329736917411582,
             "ZenithColor": [
                 0.3499999940395355,
@@ -790,13 +815,43 @@
                 0.550000011920929
             ]
         },
+        "Exposure": {
+            "AdaptationSpeedDown": 1.0,
+            "AdaptationSpeedUp": 3.0,
+            "Compensation": 0.0,
+            "EV100": 15.0,
+            "MaxEV100": 18.0,
+            "MinEV100": -4.0,
+            "Mode": "Manual"
+        },
         "Handle": 18159251541775323644,
         "Name": "Def",
-        "Ssao": {
-            "Bias": 0.02500000037252903,
-            "Intensity": 1.0,
-            "Power": 1.5,
-            "Radius": 0.5
+        "Reflections": {
+            "Enabled": true,
+            "MaxRoughness": 0.6,
+            "Quality": 2,
+            "Thickness": 0.15
+        },
+        "Shadows": {
+            "ContactShadowLength": 0.3,
+            "ContactShadows": true
+        },
+        "Tonemap": {
+            "Operator": "AgX"
+        },
+        "Version": 2,
+        "VolumetricFog": {
+            "Albedo": [
+                1.0,
+                1.0,
+                1.0
+            ],
+            "Anisotropy": 0.6,
+            "BaseHeight": 0.0,
+            "Density": 0.02,
+            "Enabled": false,
+            "HeightFalloff": 0.2,
+            "MaxDistance": 100.0
         }
     }
 }

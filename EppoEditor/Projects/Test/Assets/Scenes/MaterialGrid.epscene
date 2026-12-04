@@ -1,8 +1,20 @@
 {
     "Scene": {
-        "Version": 2,
-        "Name": "Material Grid",
-        "Handle": 16947839201328583452,
+        "AmbientOcclusion": {
+            "Enabled": true,
+            "Falloff": 0.6,
+            "Intensity": 1.0,
+            "Power": 1.5,
+            "Quality": 2,
+            "Radius": 0.75
+        },
+        "AntiAliasing": {
+            "Mode": 1
+        },
+        "Bloom": {
+            "Intensity": 0.35,
+            "Radius": 1.0
+        },
         "Entities": [
             {
                 "IDComponent": {
@@ -99,20 +111,74 @@
             }
         ],
         "Environment": {
+            "Atmosphere": {
+                "GroundAlbedo": [
+                    0.3,
+                    0.3,
+                    0.3
+                ],
+                "MieAnisotropy": 0.8,
+                "MieScale": 1.0,
+                "OzoneScale": 1.0,
+                "RayleighScale": 1.0
+            },
             "ClampSkyboxSun": true,
+            "GroundColor": [
+                0.2,
+                0.17,
+                0.13
+            ],
+            "HorizonColor": [
+                0.65,
+                0.66,
+                0.67
+            ],
             "Intensity": 4000.0,
-            "SkyboxHandle": 9446329736917411582
+            "PhysicalSky": false,
+            "SkyboxHandle": 9446329736917411582,
+            "ZenithColor": [
+                0.35,
+                0.45,
+                0.55
+            ]
         },
         "Exposure": {
-            "Mode": "Manual",
-            "EV100": 14.0
+            "AdaptationSpeedDown": 1.0,
+            "AdaptationSpeedUp": 3.0,
+            "Compensation": 0.0,
+            "EV100": 14.0,
+            "MaxEV100": 18.0,
+            "MinEV100": -4.0,
+            "Mode": "Manual"
+        },
+        "Handle": 16947839201328583452,
+        "Name": "MaterialGrid",
+        "Reflections": {
+            "Enabled": true,
+            "MaxRoughness": 0.6,
+            "Quality": 2,
+            "Thickness": 0.15
+        },
+        "Shadows": {
+            "ContactShadowLength": 0.3,
+            "ContactShadows": true
         },
         "Tonemap": {
             "Operator": "AgX"
         },
-        "Bloom": {
-            "Intensity": 0.35,
-            "Radius": 1.0
+        "Version": 2,
+        "VolumetricFog": {
+            "Albedo": [
+                1.0,
+                1.0,
+                1.0
+            ],
+            "Anisotropy": 0.6,
+            "BaseHeight": 0.0,
+            "Density": 0.02,
+            "Enabled": false,
+            "HeightFalloff": 0.2,
+            "MaxDistance": 100.0
         }
     }
 }
