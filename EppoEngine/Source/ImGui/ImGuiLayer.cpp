@@ -12,8 +12,6 @@
 
 namespace Eppo
 {
-    static bool s_FontFallbackWarningLogged = false;
-
     namespace
     {
         // Cohesive dark theme with a pumpkin-orange (#E8641C) accent. Applied on top
@@ -107,23 +105,6 @@ namespace Eppo
         io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
         io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;
 
-        // Load font
-        constexpr float fontSize = 14.0f;
-        const auto fontPath = FS::GetResourcesDirectory() / "Fonts" / "Roboto-Regular.ttf";
-        if (FS::Exists(fontPath))
-        {
-            io.FontDefault = io.Fonts->AddFontFromFileTTF(fontPath.string().c_str(), fontSize);
-        }
-        else
-        {
-            io.FontDefault = io.Fonts->AddFontDefault();
-            if (!s_FontFallbackWarningLogged)
-            {
-                Log::Warn("Font '{}' was not found; using the ImGui default font.", fontPath);
-                s_FontFallbackWarningLogged = true;
-            }
-        }
-
         // Setup style
         ImGui::StyleColorsDark();
         SetEppoTheme();
@@ -164,7 +145,13 @@ namespace Eppo
 
         // Create renderer
         m_ImGuiRenderer = CreateScopedPtr<ImGuiRenderer>();
+        m_ImGuiRenderer->SetFontSize(Application::Get().GetParams().FontSize);
         InitPlatformInterface();
+    }
+
+    auto ImGuiLayer::SetFontSize(const float size) -> void
+    {
+        m_ImGuiRenderer->SetFontSize(size);
     }
 
     auto ImGuiLayer::OnDetach() -> void

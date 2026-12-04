@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Panels/PanelManager.h"
+#include "Preferences.h"
 #include "StatusBar.h"
 
 #include <EppoEngine.h>
@@ -12,6 +13,8 @@ namespace Eppo
     class EditorLayer : public Layer
     {
     public:
+        explicit EditorLayer(Preferences preferences);
+
         auto OnAttach() -> void override;
         auto OnDetach() -> void override;
 
@@ -48,6 +51,7 @@ namespace Eppo
         auto UI_ExportOptionsPopup() -> void;
         auto UI_ExportProgressPopup() -> void;
         auto UI_ExportResultPopup() -> void;
+        auto UI_PreferencesPopup() -> void;
         auto UI_ViewportNotices() const -> void;
 
     private:
@@ -85,6 +89,7 @@ namespace Eppo
         bool m_ExportOptionsPopup = false;
         bool m_ExportProgressPopup = false;
         bool m_ExportResultPopup = false;
+        bool m_PreferencesPopup = false;
         std::vector<std::string> m_RelationshipRepairNotices;
 
         // Export
@@ -102,6 +107,16 @@ namespace Eppo
 
         // Status bar (non-dockable bottom strip)
         StatusBar m_StatusBar;
+
+        // Preferences
+        Preferences m_Preferences;
+        Preferences m_PendingPreferences;
+
+        enum class PreferencesCategory
+        {
+            Editor,
+            Renderer,
+        } m_PreferencesCategory = PreferencesCategory::Editor;
     };
 
     namespace Utils

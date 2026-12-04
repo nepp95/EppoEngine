@@ -9,7 +9,7 @@
 
 // Shared layout helpers for the property-style panels (Properties, Scene Settings): a fixed label column on the left
 // and a value column that fills the rest, so every row lines up regardless of label length.
-namespace Eppo::PropertyWidgets
+namespace Eppo::UI
 {
     // labelWidth of 0 uses the default label column width, which fits most labels in a narrow panel.
     inline auto BeginTable(const char* id, const float labelWidth = 0.0f) -> bool
