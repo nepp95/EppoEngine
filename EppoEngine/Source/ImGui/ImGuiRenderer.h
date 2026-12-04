@@ -27,6 +27,7 @@ namespace Eppo
         ImGuiRenderer();
 
         auto Resize() -> void;
+        auto SetFontSize(const float size) -> void { m_FontSize = size; }
         auto UpdateFontTexture() -> void;
         auto RenderToSwapchain(ImGuiViewport* viewport, const Ref<Swapchain>& swapchain, bool clearSwapchainTarget = true) -> void;
         auto Render(ImGuiViewport* viewport, const Ref<RenderPass>& renderPass, bool clearTarget = true) -> void;
@@ -62,6 +63,7 @@ namespace Eppo
         std::vector<ImDrawIdx> m_LocalIndexData;
 
         nvrhi::TextureHandle m_FontTexture = nullptr;
+        float m_FontSize = 0.0f;
         nvrhi::SamplerHandle m_FontSampler = nullptr;
 
         std::unordered_map<nvrhi::TextureHandle, nvrhi::BindingSetHandle> m_BindingSetCache;

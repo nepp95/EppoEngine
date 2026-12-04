@@ -41,6 +41,7 @@ namespace Eppo
         bool Fullscreen = false;
         bool Decorated = true;
         bool EnableImGui = true;
+        float FontSize = 14.0f;
 
         // Supplied by a deployed runtime from its game package. Empty in the editor and tests, which
         // compile the engine shaders from Resources/Shaders instead.
