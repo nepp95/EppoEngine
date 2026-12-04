@@ -104,7 +104,7 @@ namespace Eppo
 
 	auto ContentBrowserPanel::SyncToActiveProject() -> void
 	{
-		if (!Project::GetActive())
+		if (!Project::GetActive() || Project::GetProjectDirectory().empty())
 		{
 			m_BaseDirectory.clear();
 			m_CurrentDirectory.clear();

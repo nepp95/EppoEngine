@@ -24,6 +24,10 @@ namespace Eppo
         constexpr const char* SCENE_SETTINGS_PANEL = "Scene Settings";
     }
 
+    EditorLayer::EditorLayer(Preferences preferences)
+        : m_Preferences(std::move(preferences))
+    {}
+
     auto EditorLayer::OnAttach() -> void
     {
         m_PanelManager = CreateRef<PanelManager>();
@@ -73,29 +77,44 @@ namespace Eppo
         if (FS::Exists(logoPath))
             Application::Get().GetWindow()->SetIcon(logoPath);
 
-        const auto& args = Application::Get().GetParams().Args;
-        const auto defaultProject = Project::GetProjectsDirectory() / "Test" / "Test.epproj";
-        const auto startupProject = args.Argc > 1 ? std::filesystem::path(args[1]) : defaultProject;
-
         // Startup must establish a scene synchronously (the SceneRenderer below needs one),
-        // so a failed open falls back to a fresh project rather than an async file dialog.
-        if (!OpenProject(startupProject))
-            NewProject("Test");
+        // so a failed open falls back to an empty project rather than an async file dialog.
+        const auto& args = Application::Get().GetParams().Args;
+        bool projectOpened = false;
+        if (args.Argc > 1)
+        {
+            projectOpened = OpenProject(std::filesystem::path(args[1]));
+        }
+        else if (m_Preferences.Startup == StartupProject::ReopenLastProject && !m_Preferences.LastProject.empty())
+        {
+            if (FS::Exists(m_Preferences.LastProject))
+                projectOpened = OpenProject(m_Preferences.LastProject);
+            else
+                Log::Warn("Last project '{}' no longer exists; starting without a project.", m_Preferences.LastProject);
+        }
+
+        if (!projectOpened)
+            CloseProject();
 
         m_SceneRenderer = CreateRef<SceneRenderer>(
             m_ActiveScene,
             SceneRendererSpecification{
                 .Width = m_ViewportWidth,
                 .Height = m_ViewportHeight,
-                .EnableDebugRendering = true,
+                .EnableDebugRendering = m_Preferences.DebugRendering,
             }
         );
+        m_SceneRenderer->SetShowColliders(m_Preferences.ShowColliders);
+        m_SceneRenderer->SetShowWireframes(m_Preferences.ShowWireframes);
     }
 
     auto EditorLayer::OnDetach() -> void
     {
         if (m_ExportFuture.valid())
             m_ExportFuture.wait();
+
+        m_Preferences.Save();
+
         ScriptEngine::Shutdown();
         Project::SetActive(nullptr);
     }
@@ -238,26 +257,35 @@ namespace Eppo
                 if (ImGui::MenuItem("New Project", "CTRL+N"))
                     m_NewProjectPopup = true;
 
-                if (ImGui::MenuItem("Save Project", "CTRL+S"))
+                const bool hasProjectDirectory = !Project::GetProjectDirectory().empty();
+
+                if (ImGui::MenuItem("Save Project", "CTRL+S", false, hasProjectDirectory))
                     SaveProject();
 
-                if (ImGui::MenuItem("Export Game...", nullptr, false, Project::GetActive() != nullptr && !m_ExportInProgress))
+                if (ImGui::MenuItem("Export Game...", nullptr, false, hasProjectDirectory && !m_ExportInProgress))
                     m_ExportOptionsPopup = true;
 
                 if (ImGui::MenuItem("Open Project", "CTRL+O"))
                     OpenProject();
 
-                if (ImGui::MenuItem("Close Project"))
+                if (ImGui::MenuItem("Close Project", nullptr, false, hasProjectDirectory))
                     CloseProject();
 
                 if (ImGui::MenuItem("New Scene"))
                     NewScene();
 
-                if (ImGui::MenuItem("Save Scene"))
+                if (ImGui::MenuItem("Save Scene", nullptr, false, hasProjectDirectory))
                     SaveScene();
 
-                if (ImGui::MenuItem("Open Scene"))
+                if (ImGui::MenuItem("Open Scene", nullptr, false, hasProjectDirectory))
                     OpenScene();
+
+                ImGui::Separator();
+
+                if (ImGui::MenuItem("Preferences..."))
+                    m_PreferencesPopup = true;
+
+                ImGui::Separator();
 
                 if (ImGui::MenuItem("Close"))
                     Application::Get().Close();
@@ -267,17 +295,26 @@ namespace Eppo
 
             if (ImGui::BeginMenu("Debug"))
             {
-                if (ImGui::MenuItem("Enable Debug Rendering", nullptr, m_SceneRenderer->IsDebugRenderingEnabled()))
-                    m_SceneRenderer->SetDebugRenderingEnabled(!m_SceneRenderer->IsDebugRenderingEnabled());
+                if (ImGui::MenuItem("Enable Debug Rendering", nullptr, &m_Preferences.DebugRendering))
+                {
+                    m_SceneRenderer->SetDebugRenderingEnabled(m_Preferences.DebugRendering);
+                    m_Preferences.Save();
+                }
 
                 // Sub-toggles are only operative while debug rendering is on, but
                 // their state lives on the renderer so re-enabling the master toggle
                 // restores them. Greyed out to signal they have no effect while off.
-                ImGui::BeginDisabled(!m_SceneRenderer->IsDebugRenderingEnabled());
-                if (ImGui::MenuItem("Show Colliders", nullptr, m_SceneRenderer->IsShowColliders()))
-                    m_SceneRenderer->SetShowColliders(!m_SceneRenderer->IsShowColliders());
-                if (ImGui::MenuItem("Show Wireframes", nullptr, m_SceneRenderer->IsShowWireframes()))
-                    m_SceneRenderer->SetShowWireframes(!m_SceneRenderer->IsShowWireframes());
+                ImGui::BeginDisabled(!m_Preferences.DebugRendering);
+                if (ImGui::MenuItem("Show Colliders", nullptr, &m_Preferences.ShowColliders))
+                {
+                    m_SceneRenderer->SetShowColliders(m_Preferences.ShowColliders);
+                    m_Preferences.Save();
+                }
+                if (ImGui::MenuItem("Show Wireframes", nullptr, &m_Preferences.ShowWireframes))
+                {
+                    m_SceneRenderer->SetShowWireframes(m_Preferences.ShowWireframes);
+                    m_Preferences.Save();
+                }
                 ImGui::EndDisabled();
 
                 ImGui::EndMenu();
@@ -328,6 +365,7 @@ namespace Eppo
         UI_ExportOptionsPopup();
         UI_ExportProgressPopup();
         UI_ExportResultPopup();
+        UI_PreferencesPopup();
 
         // Drives every queued file dialog (editor + content browser) and fires its callback.
         FileDialog::Render();
@@ -572,15 +610,9 @@ namespace Eppo
 
         SaveProject();
 
-        auto scene = CreateRef<Scene>();
-
-        m_PanelManager->SetSceneContext(scene);
-
-        if (Project::GetActive())
-            Project::SetActive(nullptr);
-
-        m_EditorScene = scene;
-        m_ActiveScene = scene;
+        // Without a project the editor works on an in-memory project that has no project directory.
+        Project::New(ProjectSpecification{}, CreateRef<AssetManager>());
+        NewScene();
     }
 
     auto EditorLayer::NewProject(const std::string& name) -> void
@@ -664,6 +696,8 @@ namespace Eppo
         {
             const auto& projSpec = Project::GetActive()->GetSpecification();
 
+            m_Preferences.LastProject = std::filesystem::absolute(path);
+
             // Before opening the scene: deserialization populates ScriptEngine's field
             // storage. Init runs even when the user's scripts fail to build, or scene
             // load would drop every serialized field value and the next save would
@@ -679,14 +713,20 @@ namespace Eppo
                 OpenScene(projSpec.StartScene);
             else
                 NewScene();
+
+            return true;
         }
 
-        return true;
+        Log::Error("Could not open project '{}'.", path);
+        return false;
     }
 
     auto EditorLayer::SaveProject() -> bool
     {
         EP_PROFILE_FN("EditorLayer::SaveProject");
+
+        if (!Project::GetActive() || Project::GetProjectDirectory().empty())
+            return false;
 
         SaveScene();
 
@@ -824,6 +864,9 @@ namespace Eppo
     auto EditorLayer::SaveScene() -> void
     {
         EP_PROFILE_FN("EditorLayer::SaveScene");
+
+        if (Project::GetProjectDirectory().empty())
+            return;
 
         // An unsaved scene has no path yet; route through the async Save-As dialog, which
         // sets the path and calls back into here once the user confirms.
@@ -1191,6 +1234,133 @@ namespace Eppo
         }
     }
 
+    auto EditorLayer::UI_PreferencesPopup() -> void
+    {
+        if (m_PreferencesPopup)
+        {
+            m_PendingPreferences = m_Preferences;
+            ImGui::OpenPopup("Preferences");
+            m_PreferencesPopup = false;
+        }
+
+        if (UI::BeginPopupModal("Preferences", ImVec2(640.0f, 380.0f), ImVec2(520.0f, 280.0f)))
+        {
+            const auto& imGuiLayer = Application::Get().GetImGuiLayer();
+            const float categoryHeight = std::max(0.0f, ImGui::GetContentRegionAvail().y - UI::GetButtonGroupHeight());
+
+            ImGui::BeginChild("##PreferencesCategories", ImVec2(150.0f * Theme::GetDpiScale(), categoryHeight), ImGuiChildFlags_Borders);
+            if (ImGui::Selectable("Editor", m_PreferencesCategory == PreferencesCategory::Editor))
+                m_PreferencesCategory = PreferencesCategory::Editor;
+            if (ImGui::Selectable("Renderer", m_PreferencesCategory == PreferencesCategory::Renderer))
+                m_PreferencesCategory = PreferencesCategory::Renderer;
+            ImGui::EndChild();
+
+            ImGui::SameLine();
+
+            ImGui::BeginChild("##PreferencesCategory", ImVec2(0.0f, categoryHeight));
+            switch (m_PreferencesCategory)
+            {
+                case PreferencesCategory::Editor:
+                {
+                    if (PropertyWidgets::BeginTable("##EditorPreferences"))
+                    {
+                        PropertyWidgets::Label("UI font size");
+                        int fontSize = static_cast<int>(m_PendingPreferences.FontSize);
+                        if (ImGui::SliderInt(
+                                "##FontSize", &fontSize, static_cast<int>(Preferences::MinFontSize),
+                                static_cast<int>(Preferences::MaxFontSize), "%d px", ImGuiSliderFlags_AlwaysClamp
+                            ))
+                            m_PendingPreferences.FontSize = static_cast<float>(fontSize);
+
+                        // Rebuilding the font while dragging would resize the slider under the cursor.
+                        if (ImGui::IsItemDeactivatedAfterEdit())
+                            imGuiLayer->SetFontSize(m_PendingPreferences.FontSize);
+
+                        PropertyWidgets::Label("Startup project");
+                        constexpr const char* startupProjects[] = { "Reopen last project", "No project" };
+                        int startupProject = static_cast<int>(m_PendingPreferences.Startup);
+                        if (ImGui::Combo("##StartupProject", &startupProject, startupProjects, IM_ARRAYSIZE(startupProjects)))
+                            m_PendingPreferences.Startup = static_cast<StartupProject>(startupProject);
+
+                        PropertyWidgets::EndTable();
+                    }
+                    break;
+                }
+
+                case PreferencesCategory::Renderer:
+                {
+                    if (PropertyWidgets::BeginTable("##RendererPreferences"))
+                    {
+                        PropertyWidgets::Label("Graphics API");
+#if defined(EP_PLATFORM_WINDOWS)
+                        constexpr ImGuiSelectableFlags dx12Flags = ImGuiSelectableFlags_None;
+#else
+                        constexpr ImGuiSelectableFlags dx12Flags = ImGuiSelectableFlags_Disabled;
+#endif
+
+                        const char* graphicsAPI = m_PendingPreferences.GraphicsAPI == RendererAPI::DX12 ? "DX12" : "Vulkan";
+                        if (ImGui::BeginCombo("##GraphicsAPI", graphicsAPI))
+                        {
+                            if (ImGui::Selectable("Vulkan", m_PendingPreferences.GraphicsAPI == RendererAPI::Vulkan))
+                                m_PendingPreferences.GraphicsAPI = RendererAPI::Vulkan;
+                            if (ImGui::Selectable("DX12", m_PendingPreferences.GraphicsAPI == RendererAPI::DX12, dx12Flags))
+                                m_PendingPreferences.GraphicsAPI = RendererAPI::DX12;
+
+                            ImGui::EndCombo();
+                        }
+
+                        PropertyWidgets::EndTable();
+                    }
+
+                    if (m_Preferences.GraphicsAPI != DeviceManager::Get()->GetParams().API)
+                    {
+                        ImGui::PushStyleColor(ImGuiCol_Text, Theme::Accent);
+                        ImGui::TextWrapped("Restart the editor to switch the graphics API.");
+                        ImGui::PopStyleColor();
+                    }
+                    break;
+                }
+            }
+            ImGui::EndChild();
+
+            const bool hasPendingChanges = m_PendingPreferences.GraphicsAPI != m_Preferences.GraphicsAPI ||
+                m_PendingPreferences.FontSize != m_Preferences.FontSize || m_PendingPreferences.Startup != m_Preferences.Startup;
+
+            const auto ApplyPreferences = [&]()
+            {
+                m_Preferences.GraphicsAPI = m_PendingPreferences.GraphicsAPI;
+                m_Preferences.FontSize = m_PendingPreferences.FontSize;
+                m_Preferences.Startup = m_PendingPreferences.Startup;
+                m_Preferences.Save();
+
+                imGuiLayer->SetFontSize(m_Preferences.FontSize);
+            };
+
+            UI::BeginButtonGroup(3);
+
+            ImGui::BeginDisabled(!hasPendingChanges);
+            if (UI::Button("Apply"))
+                ApplyPreferences();
+            ImGui::EndDisabled();
+
+            if (UI::Button("Cancel"))
+            {
+                imGuiLayer->SetFontSize(m_Preferences.FontSize);
+                ImGui::CloseCurrentPopup();
+            }
+
+            if (UI::Button("OK", true))
+            {
+                if (hasPendingChanges)
+                    ApplyPreferences();
+                ImGui::CloseCurrentPopup();
+            }
+
+            UI::EndButtonGroup();
+            UI::EndPopup();
+        }
+    }
+
     auto EditorLayer::UI_ViewportNotices() const -> void
     {
         ImDrawList* drawList = ImGui::GetWindowDrawList();
@@ -1210,10 +1380,13 @@ namespace Eppo
         };
 
         // Shown in edit mode too, unlike the notices below.
-        if (ScriptEngine::IsUserAssemblyCompiling())
-            DrawNotice("Scripts are currently compiling. Play is disabled until the build succeeds.");
-        else if (!ScriptEngine::IsUserAssemblyValid())
-            DrawNotice("Scripts failed to compile - see the log. Play is disabled until the build succeeds.");
+        if (!Project::GetProjectDirectory().empty())
+        {
+            if (ScriptEngine::IsUserAssemblyCompiling())
+                DrawNotice("Scripts are currently compiling. Play is disabled until the build succeeds.");
+            else if (!ScriptEngine::IsUserAssemblyValid())
+                DrawNotice("Scripts failed to compile - see the log. Play is disabled until the build succeeds.");
+        }
 
         if (m_SceneState != SceneState::Play)
             return;

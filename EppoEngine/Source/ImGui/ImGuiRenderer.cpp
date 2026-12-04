@@ -12,6 +12,8 @@
 
 namespace Eppo
 {
+    static bool s_FontFallbackWarningLogged = false;
+
     ImGuiRenderer::ImGuiRenderer()
     {
         const auto& dm = DeviceManager::Get();
@@ -72,6 +74,32 @@ namespace Eppo
         const auto& dm = DeviceManager::Get();
         const auto device = dm->GetDevice();
         auto& io = ImGui::GetIO();
+
+        // Without ImGuiBackendFlags_RendererHasTextures the atlas holds a single size, so a new size is baked again.
+        if (m_FontSize > 0.0f && (!io.FontDefault || io.FontDefault->LegacySize != m_FontSize))
+        {
+            io.Fonts->Clear();
+
+            const auto fontPath = FS::GetResourcesDirectory() / "Fonts" / "Roboto-Regular.ttf";
+            if (FS::Exists(fontPath))
+            {
+                io.FontDefault = io.Fonts->AddFontFromFileTTF(fontPath.string().c_str(), m_FontSize);
+            }
+            else
+            {
+                ImFontConfig config;
+                config.SizePixels = m_FontSize;
+                io.FontDefault = io.Fonts->AddFontDefault(&config);
+                if (!s_FontFallbackWarningLogged)
+                {
+                    Log::Warn("Font '{}' was not found; using the ImGui default font.", fontPath);
+                    s_FontFallbackWarningLogged = true;
+                }
+            }
+
+            io.Fonts->TexRef = ImTextureRef();
+            ImGui::GetStyle().FontSizeBase = m_FontSize;
+        }
 
         if (m_FontTexture && io.Fonts->TexRef.GetTexID())
             return;
