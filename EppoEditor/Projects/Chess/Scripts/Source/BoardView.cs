@@ -17,6 +17,7 @@ namespace Chess
 
         private readonly List<Entity> m_Spawned = new();
         private readonly Dictionary<int, Entity> m_Pieces = new();
+        private readonly List<Entity> m_Captured = new();
         private readonly List<Tween> m_Tweens = new();
 
         private readonly Entity m_Hover;
@@ -62,7 +63,10 @@ namespace Chess
         {
             foreach (Entity piece in m_Pieces.Values)
                 Destroy(piece);
+            foreach (Entity piece in m_Captured)
+                Destroy(piece);
             m_Pieces.Clear();
+            m_Captured.Clear();
             m_Tweens.Clear();
             m_CapturedWhite = 0;
             m_CapturedBlack = 0;
@@ -90,7 +94,10 @@ namespace Chess
             {
                 int capturedSquare = move.IsEnPassant ? Square.At(Square.FileOf(move.To), Square.RankOf(move.From)) : move.To;
                 if (m_Pieces.Remove(capturedSquare, out var captured))
+                {
+                    m_Captured.Add(captured);
                     m_Tweens.Add(new Tween(captured, GraveyardSlot(capturedPiece), CaptureSeconds, 1.2f, 0.65f));
+                }
             }
 
             if (m_Pieces.Remove(move.From, out var mover))
@@ -221,6 +228,7 @@ namespace Chess
                 Scene.DestroyEntity(entity);
             m_Spawned.Clear();
             m_Pieces.Clear();
+            m_Captured.Clear();
             m_Tweens.Clear();
         }
 
