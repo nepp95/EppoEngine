@@ -11,9 +11,23 @@ namespace Eppo
         int32_t Transfer = -1;
         int32_t Present = -1;
 
-        [[nodiscard]] constexpr auto IsComplete() const -> bool { return Graphics > -1 && Compute > -1 && Transfer > -1 && Present > -1; }
+        // Dedicated compute and transfer families are optional; devices with a single queue family (many integrated
+        // and software implementations) run everything on the graphics queue.
+        [[nodiscard]] constexpr auto IsComplete() const -> bool { return Graphics > -1 && Present > -1; }
+        [[nodiscard]] constexpr auto HasDedicatedQueues() const -> bool { return Compute > -1 && Transfer > -1; }
 
-        [[nodiscard]] auto GetUniqueIndices() const -> std::unordered_set<int32_t> { return { Graphics, Compute, Transfer, Present }; }
+        [[nodiscard]] auto GetUniqueIndices() const -> std::unordered_set<int32_t>
+        {
+            std::unordered_set<int32_t> indices;
+
+            for (const int32_t index : { Graphics, Compute, Transfer, Present })
+            {
+                if (index > -1)
+                    indices.insert(index);
+            }
+
+            return indices;
+        }
     };
 
     class PhysicalDevice

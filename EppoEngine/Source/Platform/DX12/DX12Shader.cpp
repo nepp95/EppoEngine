@@ -95,8 +95,7 @@ namespace Eppo
         if (FAILED(DxcCreateInstance(CLSID_DxcUtils, IID_PPV_ARGS(&utils))) ||
             FAILED(DxcCreateInstance(CLSID_DxcContainerReflection, IID_PPV_ARGS(&container))) ||
             FAILED(utils->CreateBlob(bytes.data(), static_cast<uint32_t>(bytes.size()), DXC_CP_ACP, &blob)) ||
-            FAILED(container->Load(blob.Get())) ||
-            FAILED(container->FindFirstPartKind(DXC_PART_DXIL, &part)) ||
+            FAILED(container->Load(blob.Get())) || FAILED(container->FindFirstPartKind(DXC_PART_DXIL, &part)) ||
             FAILED(container->GetPartReflection(part, IID_PPV_ARGS(&reflection))))
         {
             Log::Error("Could not reflect shader '{}'!", m_Specification.Name);
@@ -193,13 +192,20 @@ namespace Eppo
             m_HasPushConstants = true;
         }
 
-        if (!resources[D3D_SIT_CBUFFER].empty())
+        const auto addResources =
+            [this, &resources,
+             type](const D3D_SHADER_INPUT_TYPE inputType, const std::string_view label, const nvrhi::ResourceType resourceType) -> void
         {
-            Log::Info("Found {} uniform_buffers", resources[D3D_SIT_CBUFFER].size());
+            const auto& list = resources[inputType];
+            if (list.empty())
+                return;
 
-            for (const auto& resource : resources[D3D_SIT_CBUFFER])
+            Log::Info("Found {} {}", list.size(), label);
+
+            for (const auto& resource : list)
             {
-                if (std::string_view(resource.Name) == "uPC")
+                // The push constant block is reflected separately above.
+                if (inputType == D3D_SIT_CBUFFER && std::string_view(resource.Name) == "uPC")
                     continue;
 
                 const uint32_t set = resource.Space;
@@ -219,139 +225,41 @@ namespace Eppo
                     }
                 }
 
-                if (!bindingExists)
-                {
-                    ShaderResourceBinding& shaderResource = m_ShaderResources[set].emplace_back();
-                    shaderResource.Name = resource.Name;
-                    shaderResource.Binding = binding;
-                    shaderResource.Stage = type;
-                    shaderResource.Type = nvrhi::ResourceType::ConstantBuffer;
+                if (bindingExists)
+                    continue;
 
-                    Log::Info("\t\tName: {}", shaderResource.Name);
-                    Log::Info("\t\tBinding: {} (set: {})", shaderResource.Binding, set);
-                    Log::Info("\t\tType: {}", nvrhi::utils::ResourceTypeToString(shaderResource.Type));
+                // Typed buffers (Buffer<T> / RWBuffer<T>) share their input type with textures; only the dimension tells
+                // them apart.
+                nvrhi::ResourceType bindingType = resourceType;
+
+                if (resource.Dimension == D3D_SRV_DIMENSION_BUFFER)
+                {
+                    if (resourceType == nvrhi::ResourceType::Texture_UAV)
+                        bindingType = nvrhi::ResourceType::TypedBuffer_UAV;
+                    else if (resourceType == nvrhi::ResourceType::Texture_SRV)
+                        bindingType = nvrhi::ResourceType::TypedBuffer_SRV;
                 }
+
+                ShaderResourceBinding& shaderResource = m_ShaderResources[set].emplace_back();
+                shaderResource.Name = resource.Name;
+                shaderResource.Binding = binding;
+                shaderResource.ArraySize = resource.BindCount == 0 ? 1 : resource.BindCount;
+                shaderResource.Stage = type;
+                shaderResource.Type = bindingType;
+
+                Log::Info("\t\tName: {}", shaderResource.Name);
+                Log::Info("\t\tBinding: {} (set: {})", shaderResource.Binding, set);
+                Log::Info("\t\tType: {}", nvrhi::utils::ResourceTypeToString(shaderResource.Type));
             }
-        }
+        };
 
-        if (!resources[D3D_SIT_TEXTURE].empty())
-        {
-            Log::Info("Found {} separate_images", resources[D3D_SIT_TEXTURE].size());
+        addResources(D3D_SIT_CBUFFER, "uniform_buffers", nvrhi::ResourceType::ConstantBuffer);
+        addResources(D3D_SIT_TEXTURE, "separate_images", nvrhi::ResourceType::Texture_SRV);
+        addResources(D3D_SIT_SAMPLER, "separate_samplers", nvrhi::ResourceType::Sampler);
+        addResources(D3D_SIT_STRUCTURED, "storage_buffers", nvrhi::ResourceType::StructuredBuffer_SRV);
+        addResources(D3D_SIT_UAV_RWTYPED, "storage_images", nvrhi::ResourceType::Texture_UAV);
+        addResources(D3D_SIT_UAV_RWSTRUCTURED, "storage_buffers_rw", nvrhi::ResourceType::StructuredBuffer_UAV);
 
-            for (const auto& resource : resources[D3D_SIT_TEXTURE])
-            {
-                const uint32_t set = resource.Space;
-                const uint32_t binding = resource.BindPoint;
-
-                const uint32_t arraySize = resource.BindCount;
-
-                bool bindingExists = false;
-                if (m_ShaderResources.contains(set))
-                {
-                    for (auto& setResource : m_ShaderResources.at(set))
-                    {
-                        if (resource.Name == setResource.Name && binding == setResource.Binding)
-                        {
-                            setResource.Stage = (setResource.Stage | type);
-                            bindingExists = true;
-                            break;
-                        }
-                    }
-                }
-
-                if (!bindingExists)
-                {
-                    ShaderResourceBinding& shaderResource = m_ShaderResources[set].emplace_back();
-                    shaderResource.Name = resource.Name;
-                    shaderResource.Binding = binding;
-                    shaderResource.ArraySize = arraySize;
-                    shaderResource.Stage = type;
-                    shaderResource.Type = nvrhi::ResourceType::Texture_SRV;
-
-                    Log::Info("\t\tName: {}", shaderResource.Name);
-                    Log::Info("\t\tBinding: {} (set: {})", shaderResource.Binding, set);
-                    Log::Info("\t\tType: {}", nvrhi::utils::ResourceTypeToString(shaderResource.Type));
-                }
-            }
-        }
-
-        if (!resources[D3D_SIT_SAMPLER].empty())
-        {
-            Log::Info("Found {} separate_samplers", resources[D3D_SIT_SAMPLER].size());
-
-            for (const auto& resource : resources[D3D_SIT_SAMPLER])
-            {
-                const uint32_t set = resource.Space;
-                const uint32_t binding = resource.BindPoint;
-
-                bool bindingExists = false;
-                if (m_ShaderResources.contains(set))
-                {
-                    for (auto& setResource : m_ShaderResources.at(set))
-                    {
-                        if (resource.Name == setResource.Name && binding == setResource.Binding)
-                        {
-                            setResource.Stage = (setResource.Stage | type);
-                            bindingExists = true;
-                            break;
-                        }
-                    }
-                }
-
-                if (!bindingExists)
-                {
-                    ShaderResourceBinding& shaderResource = m_ShaderResources[set].emplace_back();
-                    shaderResource.Name = resource.Name;
-                    shaderResource.Binding = binding;
-                    shaderResource.Stage = type;
-                    shaderResource.Type = nvrhi::ResourceType::Sampler;
-
-                    Log::Info("\t\tName: {}", shaderResource.Name);
-                    Log::Info("\t\tBinding: {} (set: {})", shaderResource.Binding, set);
-                    Log::Info("\t\tType: {}", nvrhi::utils::ResourceTypeToString(shaderResource.Type));
-                }
-            }
-        }
-
-        if (!resources[D3D_SIT_STRUCTURED].empty())
-        {
-            Log::Info("Found {} storage_buffers", resources[D3D_SIT_STRUCTURED].size());
-
-            for (const auto& resource : resources[D3D_SIT_STRUCTURED])
-            {
-                const uint32_t set = resource.Space;
-                const uint32_t binding = resource.BindPoint;
-
-                bool bindingExists = false;
-                if (m_ShaderResources.contains(set))
-                {
-                    for (auto& setResource : m_ShaderResources.at(set))
-                    {
-                        if (resource.Name == setResource.Name && binding == setResource.Binding)
-                        {
-                            setResource.Stage = (setResource.Stage | type);
-                            bindingExists = true;
-                            break;
-                        }
-                    }
-                }
-
-                if (!bindingExists)
-                {
-                    ShaderResourceBinding& shaderResource = m_ShaderResources[set].emplace_back();
-                    shaderResource.Name = resource.Name;
-                    shaderResource.Binding = binding;
-                    shaderResource.Stage = type;
-                    shaderResource.Type = nvrhi::ResourceType::StructuredBuffer_SRV;
-
-                    Log::Info("\t\tName: {}", shaderResource.Name);
-                    Log::Info("\t\tBinding: {} (set: {})", shaderResource.Binding, set);
-                    Log::Info("\t\tType: {}", nvrhi::utils::ResourceTypeToString(shaderResource.Type));
-                }
-            }
-        }
-        Log::Trace("Found {} sampled_images", 0);
-        Log::Trace("Found {} storage_images", resources[D3D_SIT_UAV_RWTYPED].size());
         return true;
     }
 }

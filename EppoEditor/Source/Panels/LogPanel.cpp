@@ -63,7 +63,9 @@ namespace Eppo
 
     auto LogPanel::RenderToolbar() -> void
     {
-        ImGui::Text("Log Level:");
+        // Align the group labels with the checkbox text instead of the top of the frames.
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextDisabled("Level");
         ImGui::SameLine();
         m_FilterDirty |= MaskToggle("Trace", m_LevelMask, LevelBit(spdlog::level::trace));
         ImGui::SameLine();
@@ -73,11 +75,20 @@ namespace Eppo
         ImGui::SameLine();
         m_FilterDirty |= MaskToggle("Error", m_LevelMask, LevelBit(spdlog::level::err));
 
-        ImGui::SameLine();
-        ImGui::Text(" | ");
-        ImGui::SameLine();
+        // Vertical divider between the level and source groups.
+        ImGui::SameLine(0.0f, ImGui::GetStyle().ItemSpacing.x * 1.5f);
+        const ImVec2 dividerPos = ImGui::GetCursorScreenPos();
+        const float dividerHeight = ImGui::GetFrameHeight();
 
-        ImGui::Text("Log Source:");
+        ImGui::GetWindowDrawList()->AddLine(
+            { dividerPos.x, dividerPos.y + 3.0f }, { dividerPos.x, dividerPos.y + dividerHeight - 3.0f },
+            ImGui::GetColorU32(ImGuiCol_TextDisabled)
+        );
+
+        ImGui::Dummy(ImVec2(1.0f, dividerHeight));
+        ImGui::SameLine(0.0f, ImGui::GetStyle().ItemSpacing.x * 1.5f);
+
+        ImGui::TextDisabled("Source");
         ImGui::SameLine();
         m_FilterDirty |= MaskToggle("Core", m_SourceMask, SourceBit(LogSource::Core));
         ImGui::SameLine();
@@ -87,8 +98,14 @@ namespace Eppo
         ImGui::SameLine();
         m_FilterDirty |= MaskToggle("Vulkan", m_SourceMask, SourceBit(LogSource::Vulkan));
 
-        if (m_TextFilter.Draw("##log_filter", -1.0f))
+        // ImGuiTextFilter::Draw has no hint parameter, so draw the input directly on its buffer.
+        ImGui::SetNextItemWidth(-FLT_MIN);
+
+        if (ImGui::InputTextWithHint("##log_filter", "Filter (inc,-exc)", m_TextFilter.InputBuf, IM_ARRAYSIZE(m_TextFilter.InputBuf)))
+        {
+            m_TextFilter.Build();
             m_FilterDirty = true;
+        }
     }
 
     auto LogPanel::SyncEntries() -> void

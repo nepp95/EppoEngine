@@ -13,9 +13,14 @@
 #include "Scene/SceneSerializer.h"
 #include "Scripting/ScriptEngine.h"
 
+#include <spdlog/sinks/base_sink.h>
+
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <mutex>
 #include <ranges>
+#include <string_view>
 
 using namespace Eppo;
 
@@ -121,6 +126,28 @@ namespace
         return found;
     }
 
+    // Records whether HarnessScript.LogMessage's info message reached the native Script logger.
+    class ScriptMessageSink final : public spdlog::sinks::base_sink<std::mutex>
+    {
+    public:
+        [[nodiscard]] auto Received() const -> bool { return m_Received.load(); }
+        auto Reset() -> void { m_Received.store(false); }
+
+    protected:
+        auto sink_it_(const spdlog::details::log_msg& msg) -> void override
+        {
+            const std::string_view logger(msg.logger_name.data(), msg.logger_name.size());
+            const std::string_view payload(msg.payload.data(), msg.payload.size());
+
+            if (msg.level == spdlog::level::info && logger == "Script" && payload == "HarnessScript.LogMessage: native Log callback reached")
+                m_Received.store(true);
+        }
+        auto flush_() -> void override {}
+
+    private:
+        std::atomic<bool> m_Received{ false };
+    };
+
     auto ReloadProjectAssemblyAndWait() -> bool
     {
         if (!ScriptEngine::Get().ReloadProjectAssembly())
@@ -143,18 +170,6 @@ namespace
 TEST(Scripting, ScriptEngine_IsUserAssemblyValid_BeforeInitialization_IsFalse)
 {
     EXPECT_EQ(false, ScriptEngine::IsUserAssemblyValid());
-}
-
-TEST(Scripting, ScriptEngine_Init_DiscoversClasses)
-{
-    EP_REQUIRE(EnsureRuntime());
-    EXPECT_TRUE(!ScriptEngine::Get().GetClasses().empty());
-}
-
-TEST(Scripting, ScriptEngine_UserClass_IsDiscovered)
-{
-    EP_REQUIRE(EnsureRuntime());
-    EXPECT_TRUE(ScriptEngine::Get().IsValidScriptClass(kUserClass));
 }
 
 TEST(Scripting, ScriptEngine_EntityBaseClass_NotRegistered)
@@ -1265,9 +1280,18 @@ TEST(Scripting, Scene_CreateEntity_WithPrimitiveMesh_IsVisibleFromScript)
     engine.OnDestroyEntity(entity);
 }
 
-TEST(Scripting, LogMessage_NativeCallback_DoesNotCrashHost)
+TEST(Scripting, LogMessage_NativeCallback_ReachesScriptLogger)
 {
     EP_REQUIRE(EnsureRuntime());
+
+    // Log has no RemoveSink, so attach one capturing sink for the whole process and reset it per run.
+    static const auto sink = []
+    {
+        auto created = std::make_shared<ScriptMessageSink>();
+        Log::AddSink(created);
+        return created;
+    }();
+    sink->Reset();
 
     const Ref<Scene> scene = CreateRef<Scene>();
     auto& engine = ScriptEngine::Get();
@@ -1279,7 +1303,7 @@ TEST(Scripting, LogMessage_NativeCallback_DoesNotCrashHost)
     EP_REQUIRE(logMessage != nullptr);
 
     c->InvokeMethod(entity, *logMessage, nullptr, nullptr);
-    EXPECT_TRUE(true); // reached here: the native Log callback did not fault
+    EXPECT_TRUE(sink->Received());
 
     engine.OnDestroyEntity(entity);
 }

@@ -27,6 +27,7 @@ namespace Eppo::Testing
         std::unique_ptr<HarnessApp> s_App;
         bool s_BootAttempted = false;
         bool s_UsesDefaultParams = true;
+        uint64_t s_BootGeneration = 0;
 
         auto GetOrCreateApp(ApplicationParams params) -> Application*
         {
@@ -49,6 +50,7 @@ namespace Eppo::Testing
                 try
                 {
                     s_App = std::make_unique<HarnessApp>(std::move(params));
+                    s_BootGeneration++;
                 }
                 catch (const std::exception& ex)
                 {
@@ -80,6 +82,11 @@ namespace Eppo::Testing
     auto AppHarness::IsAvailable() -> bool
     {
         return Get() != nullptr;
+    }
+
+    auto AppHarness::GetBootGeneration() -> uint64_t
+    {
+        return s_BootGeneration;
     }
 
     auto AppHarness::AdvanceFrames(uint32_t count, float timestep) -> void

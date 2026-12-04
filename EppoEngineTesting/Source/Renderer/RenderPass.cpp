@@ -21,10 +21,12 @@ namespace
     {
         const auto& renderer = DeviceManager::Get()->GetRenderer();
 
+        // Mirrors the G-buffer SceneRenderer builds for the geometry pass (layout in Includes/gbuffer.hlsli).
         const FramebufferSpecification framebufferSpec{
             .Width = 256,
             .Height = 256,
-            .Attachments = { nvrhi::Format::RGBA8_UNORM, nvrhi::Format::RGBA16_FLOAT, nvrhi::Format::RGBA16_FLOAT, nvrhi::Format::D32 },
+            .Attachments = { nvrhi::Format::SRGBA8_UNORM, nvrhi::Format::RGBA16_FLOAT, nvrhi::Format::RGBA8_UNORM,
+                            nvrhi::Format::RGBA16_FLOAT, nvrhi::Format::RGBA8_UNORM, nvrhi::Format::D32 },
             .DebugName = "Framebuffer RenderPassTest",
         };
 
@@ -114,10 +116,10 @@ return float4(1.0, 1.0, 1.0, 1.0);
     auto SetGeometryInputs(RenderPass& pass, const Ref<UniformBuffer>& camera, const Ref<StorageBuffer>& instances) -> void
     {
         const auto drawData = CreateRef<StorageBuffer>(80, 80, "TestSB Draw Data");
-        const auto materialData = CreateRef<StorageBuffer>(96, 96, "TestSB Material Data");
+        const auto materialData = CreateRef<StorageBuffer>(208, 208, "TestSB Material Data");
         pass.SetInput(0, 0, instances);
         pass.SetInput(0, 1, drawData);
-        pass.SetInput(0, 2, camera);
+        pass.SetInput(0, 1, camera);
         pass.SetInput(0, 2, materialData);
     }
 
@@ -167,7 +169,8 @@ TEST(Renderer, RenderPass_ConstructionStoresSpecification)
     EXPECT_TRUE(!pass.GetSpecification().ClearDepthOnLoad);
 }
 
-TEST(Renderer, RenderPass_DefaultConstructionHasNoPipelineOrBindingSets)
+// Pure CPU (no device): Core suite, so headless CI runs it.
+TEST(Core, RenderPass_DefaultConstructionHasNoPipelineOrBindingSets)
 {
     const RenderPass pass;
 
@@ -175,15 +178,39 @@ TEST(Renderer, RenderPass_DefaultConstructionHasNoPipelineOrBindingSets)
     EXPECT_TRUE(pass.GetBindingSets().empty());
 }
 
-TEST(Renderer, RenderPass_StatisticsAreOwnedAndMutable)
+// Per-pass statistics are summed into the frame totals, so every counter must accumulate.
+// Pure CPU (no device): Core suite, so headless CI runs it.
+TEST(Core, RenderPass_PassStatisticsAccumulateEveryCounter)
 {
-    RenderPass pass;
-    pass.GetStatistics().DrawCalls = 3;
-    pass.GetStatistics().Instances = 7;
+    PassStatistics total{
+        .DrawCalls = 1,
+        .Meshes = 2,
+        .Submeshes = 3,
+        .Instances = 4,
+        .Vertices = 5,
+        .Indices = 6,
+        .Dispatches = 7,
+    };
+    const PassStatistics pass{
+        .DrawCalls = 10,
+        .Meshes = 20,
+        .Submeshes = 30,
+        .Instances = 40,
+        .Vertices = 50,
+        .Indices = 60,
+        .Dispatches = 70,
+    };
 
-    const auto& constPass = pass;
-    EXPECT_EQ(3u, constPass.GetStatistics().DrawCalls);
-    EXPECT_EQ(7u, constPass.GetStatistics().Instances);
+    const PassStatistics& result = total += pass;
+
+    EXPECT_EQ(&total, &result);
+    EXPECT_EQ(11u, total.DrawCalls);
+    EXPECT_EQ(22u, total.Meshes);
+    EXPECT_EQ(33u, total.Submeshes);
+    EXPECT_EQ(44u, total.Instances);
+    EXPECT_EQ(55u, total.Vertices);
+    EXPECT_EQ(66u, total.Indices);
+    EXPECT_EQ(77u, total.Dispatches);
 }
 
 TEST(Renderer, RenderPass_BakeMergesBoundAndBindlessSetsWithoutGaps)
@@ -288,7 +315,7 @@ TEST(Renderer, RenderPass_SetInputBuildsBufferItemsMatchingResourceType)
     pass.Bake();
 
     const auto& desc = *pass.GetBindingSets().at(0)->getDesc();
-    EXPECT_TRUE(FindBinding(desc, 2, nvrhi::ResourceType::ConstantBuffer) != nullptr);
+    EXPECT_TRUE(FindBinding(desc, 1, nvrhi::ResourceType::ConstantBuffer) != nullptr);
     EXPECT_TRUE(FindBinding(desc, 0, nvrhi::ResourceType::StructuredBuffer_SRV) != nullptr);
 }
 

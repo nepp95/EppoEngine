@@ -4,7 +4,8 @@
     "generator": "babylon.js glTF exporter for 3dsmax 2024 v20240125.3"
   },
   "extensionsUsed": [
-    "KHR_lights_punctual"
+    "KHR_lights_punctual",
+    "KHR_materials_transmission"
   ],
   "scene": 0,
   "scenes": [
@@ -31151,7 +31152,12 @@
         "roughnessFactor": 0.39
       },
       "doubleSided": true,
-      "name": "lamp_glass_01"
+      "name": "lamp_glass_01",
+      "extensions": {
+        "KHR_materials_transmission": {
+          "transmissionFactor": 1.0
+        }
+      }
     },
     {
       "pbrMetallicRoughness": {

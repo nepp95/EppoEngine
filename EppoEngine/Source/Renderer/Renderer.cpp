@@ -16,23 +16,42 @@ namespace Eppo
     namespace
     {
         constexpr std::array s_EngineShaderNames{
-            "bloomDownSample",
-            "bloomUpSample",
-            "composite",
+            // Scene
             "geometry",
-            "lighting",
-            "imgui",
             "shadowDepth",
+            "lighting",
             "skybox",
-            "ssao",
-            "ssaoBlur",
-            "tonemap",
+            "gtaoDepth",
+            "gtaoMain",
+            "gtaoDenoise",
+            "contactShadows",
+            "ssrHiZ",
+            "ssrTrace",
+            "volumetricFogInject",
+            "volumetricFogIntegrate",
+            "volumetricFogApply",
+            "forward",
+            "taaResolve",
             "wireframe",
-            "iblEquirectToCube",
+            // Image based lighting
+            "atmosphereTransmittance",
+            "atmosphereMultiScattering",
+            "atmosphereSkyView",
+            "iblDfgLut",
+            "iblSkyToCube",
             "iblEnvironmentMip",
             "iblIrradiance",
             "iblPrefilter",
-            "iblBrdfLut",
+            // Post-processing
+            "exposureHistogram",
+            "exposureAdapt",
+            "bloomDownSample",
+            "bloomUpSample",
+            "downsample",
+            "tonemap",
+            // Presentation and UI
+            "composite",
+            "imgui",
         };
     }
 

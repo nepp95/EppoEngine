@@ -87,7 +87,7 @@ namespace Eppo
 		DrawTopBar();
 		ImGui::Separator();
 
-		ImGui::BeginChild("##cb_tree", ImVec2(180.0f, 0.0f), ImGuiChildFlags_Borders);
+		ImGui::BeginChild("##cb_tree", ImVec2(180.0f * Theme::GetDpiScale(), 0.0f), ImGuiChildFlags_Borders);
 		DrawFolderTree(m_BaseDirectory);
 		ImGui::EndChild();
 
@@ -190,9 +190,13 @@ namespace Eppo
 		if (ImGui::Button("Import"))
 			ImportFile();
 
-		ImGui::SameLine();
-		ImGui::SetNextItemWidth(200.0f);
-		ImGui::InputTextWithHint("##cb_search", "Search", m_SearchBuffer, sizeof(m_SearchBuffer));
+		// Search sits flush right, falling back to just after the Import button when the panel is narrow.
+		const float searchWidth = 200.0f * Theme::GetDpiScale();
+		const float afterImport = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + ImGui::GetStyle().ItemSpacing.x;
+		const float rightAligned = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - searchWidth;
+		ImGui::SameLine(std::max(afterImport, rightAligned));
+		ImGui::SetNextItemWidth(searchWidth);
+		ImGui::InputTextWithHint("##cb_search", "Search files...", m_SearchBuffer, sizeof(m_SearchBuffer));
 	}
 
 	auto ContentBrowserPanel::DrawFolderTree(const std::filesystem::path& directory) -> void
@@ -247,7 +251,8 @@ namespace Eppo
 		const auto& assetManager = Project::GetActive()->GetAssetManager();
 		const std::string search = m_SearchBuffer;
 
-        constexpr float cellSize = THUMBNAIL_SIZE + CELL_PADDING;
+		const float thumbnailSize = THUMBNAIL_SIZE * Theme::GetDpiScale();
+		const float cellSize = thumbnailSize + CELL_PADDING * Theme::GetDpiScale();
 		const float panelWidth = ImGui::GetContentRegionAvail().x;
 		const int columnCount = std::max(1, static_cast<int>(panelWidth / cellSize));
 
@@ -286,11 +291,28 @@ namespace Eppo
 
 			const Ref<Image>& icon = isDirectory ? m_DirectoryIcon : GetIcon(type);
 
+			// Center the thumbnail in its column; the label below is centered to match.
+			const float columnWidth = ImGui::GetColumnWidth() - ImGui::GetStyle().ItemSpacing.x;
+			const float thumbnailOffset = std::max(0.0f, (columnWidth - thumbnailSize - ImGui::GetStyle().FramePadding.x * 2.0f) * 0.5f);
+			ImGui::SetCursorPosX(ImGui::GetCursorPosX() + thumbnailOffset);
+
+			// Folders get a warm accent tint so they stand apart from files.
+			const ImVec4 tint = isDirectory ? ImVec4(1.0f, 0.78f, 0.55f, 1.0f) : ImVec4(1.0f, 1.0f, 1.0f, 1.0f);
+
 			ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+
 			if (icon && icon->IsLoaded.load(std::memory_order_acquire))
-				ImGui::ImageButton("##icon", ImGuiEx::CreateTextureRef(icon->GetTexture()), ImVec2(THUMBNAIL_SIZE, THUMBNAIL_SIZE));
+			{
+				ImGui::ImageButton(
+					"##icon", ImGuiEx::CreateTextureRef(icon->GetTexture()), ImVec2(thumbnailSize, thumbnailSize), ImVec2(0.0f, 0.0f),
+					ImVec2(1.0f, 1.0f), ImVec4(0.0f, 0.0f, 0.0f, 0.0f), tint
+				);
+			}
 			else
-				ImGui::Button("##icon", ImVec2(THUMBNAIL_SIZE, THUMBNAIL_SIZE));
+			{
+				ImGui::Button("##icon", ImVec2(thumbnailSize, thumbnailSize));
+			}
+
 			ImGui::PopStyleColor();
 
 			// Drag any importable file onto a slot (a mesh onto a MeshComponent, an image onto the
@@ -341,7 +363,14 @@ namespace Eppo
 				ImGui::EndPopup();
 			}
 
-			ImGui::TextWrapped("%s", fileName.c_str());
+			// Center short names under the icon; long names wrap within the column.
+			const float textWidth = ImGui::CalcTextSize(fileName.c_str()).x;
+			if (textWidth < columnWidth)
+				ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (columnWidth - textWidth) * 0.5f);
+
+			ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + columnWidth);
+			ImGui::TextUnformatted(fileName.c_str());
+			ImGui::PopTextWrapPos();
 
 			ImGui::NextColumn();
 			ImGui::PopID();

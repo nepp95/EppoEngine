@@ -2,6 +2,7 @@
 #include "Project/Project.h"
 
 #include "Project/ProjectSerializer.h"
+#include "Renderer/TextureCache.h"
 #include "Scene/SceneSerializer.h"
 
 namespace Eppo
@@ -37,6 +38,10 @@ namespace Eppo
 
         project->GetSpecification().ProjectDirectory = path.parent_path();
         s_ActiveProject = project;
+
+        // Opening a project from disk means authoring it (editor, screenshot tool, golden tests), so compressed
+        // textures are cached with it. The packaged runtime builds its project with New() and stays uncompressed.
+        TextureCache::Configure(GetCacheDirectory() / "Textures");
 
         const auto assetManager = CreateRef<AssetManager>();
         s_ActiveProject->m_AssetManager = assetManager;
