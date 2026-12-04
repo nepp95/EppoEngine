@@ -65,6 +65,7 @@ namespace Eppo
         m_ResourceHeap->BindingLayout = device->createBindlessLayout(desc);
         m_ResourceHeap->DescriptorTable = device->createDescriptorTable(m_ResourceHeap->BindingLayout);
         m_ResourceHeap->Capacity = initialHeapSize;
+        m_ResourceHeap->Resources.resize(initialHeapSize);
         device->resizeDescriptorTable(m_ResourceHeap->DescriptorTable, initialHeapSize, false);
 
         // Setup sampler heap
@@ -74,6 +75,7 @@ namespace Eppo
         m_SamplerHeap->BindingLayout = device->createBindlessLayout(desc);
         m_SamplerHeap->DescriptorTable = device->createDescriptorTable(m_SamplerHeap->BindingLayout);
         m_SamplerHeap->Capacity = initialHeapSize;
+        m_SamplerHeap->Resources.resize(initialHeapSize);
         device->resizeDescriptorTable(m_SamplerHeap->DescriptorTable, initialHeapSize, false);
     }
 
@@ -90,9 +92,7 @@ namespace Eppo
             return {};
 
         // Write to table
-        const auto item = nvrhi::BindingSetItem::Sampler(slot, resource->GetSampler());
-        EP_ASSERT(m_SamplerHeap->DescriptorTable->getCapacity() > slot);
-        device->writeDescriptorTable(m_SamplerHeap->DescriptorTable, item);
+        WriteSlot(device, m_SamplerHeap, nvrhi::BindingSetItem::Sampler(slot, resource->GetSampler()));
 
         return { shared_from_this(), slot, BindlessHeapType::Sampler };
     }
@@ -113,8 +113,7 @@ namespace Eppo
             nvrhi::TextureSubresourceSet(mipLevel, 1, 0, nvrhi::TextureSubresourceSet::AllArraySlices), image->GetStorageDimension()
         );
 
-        EP_ASSERT(m_ResourceHeap->DescriptorTable->getCapacity() > slot);
-        device->writeDescriptorTable(m_ResourceHeap->DescriptorTable, item);
+        WriteSlot(device, m_ResourceHeap, item);
 
         return { shared_from_this(), slot, BindlessHeapType::Resource };
     }
@@ -140,6 +139,13 @@ namespace Eppo
         heap->Retired.emplace_back(index);
     }
 
+    auto DescriptorManager::WriteSlot(nvrhi::IDevice* device, const ScopedPtr<Heap>& heap, const nvrhi::BindingSetItem& item) -> void
+    {
+        EP_ASSERT(heap->DescriptorTable->getCapacity() > item.slot);
+        device->writeDescriptorTable(heap->DescriptorTable, item);
+        heap->Resources.at(item.slot) = item.resourceHandle;
+    }
+
     auto DescriptorManager::CollectGarbage() -> void
     {
         EP_PROFILE_FN("DescriptorManager::CollectGarbage");
@@ -157,6 +163,9 @@ namespace Eppo
         while (!heap->InFlight.empty() && device->pollEventQuery(heap->InFlight.front().Query))
         {
             const auto& slots = heap->InFlight.front().Slots;
+            for (const uint32_t slot : slots)
+                heap->Resources.at(slot) = nullptr; // No frame can read it anymore; this may destroy the resource
+
             heap->FreeList.insert(heap->FreeList.end(), slots.begin(), slots.end());
             heap->InFlight.pop_front();
         }
@@ -207,6 +216,7 @@ namespace Eppo
 
             device->resizeDescriptorTable(heap->DescriptorTable, newSize, true);
             heap->Capacity = newSize;
+            heap->Resources.resize(newSize);
         }
 
         return heap->NextFreeSlot++;

@@ -62,6 +62,10 @@ namespace Eppo
             nvrhi::DescriptorTableHandle DescriptorTable = nullptr;
             uint32_t Capacity = 0;
             uint32_t NextFreeSlot = 0;
+            // What each slot's descriptor points at, sized to Capacity. Writing a descriptor takes no reference, so the
+            // heap keeps the resource alive until the slot is back on the free list: a released slot can still be read by
+            // in-flight frames after its owner (Image, buffer, sampler) is gone.
+            std::vector<nvrhi::ResourceHandle> Resources;
             std::vector<uint32_t> FreeList; // Safe to reuse
             std::vector<uint32_t> Retired; // Released since the last CollectGarbage
             std::deque<RetiredBatch> InFlight; // Retired slots waiting on the GPU, oldest first
@@ -91,8 +95,7 @@ namespace Eppo
             if constexpr (std::same_as<T, StorageBuffer>)
                 item = nvrhi::BindingSetItem::StructuredBuffer_SRV(slot, resource->GetBuffer());
 
-            EP_ASSERT(m_ResourceHeap->DescriptorTable->getCapacity() > slot);
-            device->writeDescriptorTable(m_ResourceHeap->DescriptorTable, item);
+            WriteSlot(device, m_ResourceHeap, item);
 
             return { shared_from_this(), slot, BindlessHeapType::Resource };
         }
@@ -106,13 +109,17 @@ namespace Eppo
         [[nodiscard]] auto GetResourceDT() const -> nvrhi::DescriptorTableHandle;
         [[nodiscard]] auto GetSamplerDT() const -> nvrhi::DescriptorTableHandle;
 
-        // Call once per frame, after the frame's command lists are submitted. A released slot is only handed out again
-        // once the GPU has finished all work submitted before this call: rewriting a descriptor that an in-flight frame
-        // still reads gives that frame the wrong resource, and on DX12 a mismatched view type can hang the GPU.
+        // Call once per frame, after the frame's command lists are submitted. A released slot is only handed out again,
+        // and its resource only let go, once the GPU has finished all work submitted before this call: rewriting a
+        // descriptor that an in-flight frame still reads gives that frame the wrong resource, and on DX12 a mismatched
+        // view type can hang the GPU; destroying the resource under it loses the device.
         auto CollectGarbage() -> void;
 
     private:
         auto Release(BindlessHeapType type, uint32_t index) const -> void;
+
+        // Writes the descriptor and takes the heap's reference on its resource. Caller holds the heap's mutex.
+        static auto WriteSlot(nvrhi::IDevice* device, const ScopedPtr<Heap>& heap, const nvrhi::BindingSetItem& item) -> void;
 
         // Internally reallocates the descriptor table if necessary
         static auto GetNextSlot(nvrhi::IDevice* device, const ScopedPtr<Heap>& heap) -> uint32_t;
