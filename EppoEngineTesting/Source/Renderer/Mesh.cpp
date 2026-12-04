@@ -401,19 +401,19 @@ namespace
 }
 
 // Pure CPU (no device): Core suite, so headless CI runs it.
-TEST(Core, Material_DefaultTextureHandlesProduceInvalidIndices)
+TEST(Core, Material_DefaultTextureHandlesProduceInvalidSlots)
 {
     const Material material;
 
     for (const auto& texture : material.Textures)
     {
-        EXPECT_EQ(-1, texture.GetImageIndex());
-        EXPECT_EQ(0u, texture.GetSamplerIndex());
+        EXPECT_EQ(-1, texture.GetImageSlot());
+        EXPECT_EQ(0u, texture.GetSamplerSlot());
     }
 }
 
 // Pure CPU (no device): Core suite, so headless CI runs it.
-TEST(Core, Material_SharedTextureHandleProducesSameGlobalIndex)
+TEST(Core, Material_SharedTextureHandleProducesSameSlot)
 {
     const auto handle = CreateRef<BindlessHandle>();
     handle->Index = 42;
@@ -423,8 +423,8 @@ TEST(Core, Material_SharedTextureHandleProducesSameGlobalIndex)
     Material second;
     second.GetTexture(MaterialTextureSlot::BaseColor).Image = handle;
 
-    EXPECT_EQ(42, first.GetTexture(MaterialTextureSlot::BaseColor).GetImageIndex());
-    EXPECT_EQ(42, second.GetTexture(MaterialTextureSlot::BaseColor).GetImageIndex());
+    EXPECT_EQ(42, first.GetTexture(MaterialTextureSlot::BaseColor).GetImageSlot());
+    EXPECT_EQ(42, second.GetTexture(MaterialTextureSlot::BaseColor).GetImageSlot());
 }
 
 TEST(Renderer, Mesh_ImportedTangentsArePreserved)
@@ -519,7 +519,7 @@ TEST(Renderer, Mesh_EmbeddedImageLoadsAndAssignsMaterialHandle)
     EXPECT_EQ(2u, image->GetWidth());
     EXPECT_EQ(2u, image->GetHeight());
     EXPECT_TRUE(image->GetTexture() != nullptr);
-    EXPECT_NE(-1, mesh.GetMaterial(0)->GetTexture(MaterialTextureSlot::BaseColor).GetImageIndex());
+    EXPECT_NE(-1, mesh.GetMaterial(0)->GetTexture(MaterialTextureSlot::BaseColor).GetImageSlot());
 }
 
 TEST(Renderer, Mesh_GltfMaterial_ImportsAlphaModeCutoffAndDoubleSided)
@@ -576,7 +576,7 @@ TEST(Renderer, Mesh_GltfMaterial_IgnoresOutOfRangeExtensionTextureIndices)
     const Ref<Material>& coated = mesh.GetMaterial(0);
     EP_REQUIRE(coated != nullptr);
     EXPECT_NEAR(0.8f, coated->ClearcoatFactor, 1e-5f);
-    EXPECT_EQ(-1, coated->GetTexture(MaterialTextureSlot::Clearcoat).GetImageIndex());
+    EXPECT_EQ(-1, coated->GetTexture(MaterialTextureSlot::Clearcoat).GetImageSlot());
     EXPECT_EQ(nullptr, coated->GetTexture(MaterialTextureSlot::Clearcoat).Sampler);
     EXPECT_EQ(nullptr, coated->GetTexture(MaterialTextureSlot::ClearcoatRoughness).Sampler);
 }

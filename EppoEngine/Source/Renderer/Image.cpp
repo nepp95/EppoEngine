@@ -260,19 +260,19 @@ namespace Eppo
     {
         const auto resolved = subresources.resolve(m_Texture->getDesc(), false);
         if (m_BindlessHandles.contains(resolved))
-            return m_BindlessHandles.at(resolved)->Index;
+            return m_BindlessHandles.at(resolved)->GetIndexInHeap();
 
         const auto& descriptorManager = DeviceManager::Get()->GetRenderer()->GetDescriptorManager();
         m_BindlessHandles.emplace(resolved, CreateRef<BindlessHandle>(descriptorManager->Register(shared_from_this(), resolved)));
 
-        return m_BindlessHandles.at(resolved)->Index;
+        return m_BindlessHandles.at(resolved)->GetIndexInHeap();
     }
 
     auto Image::GetBindlessIndex(const nvrhi::TextureSubresourceSet& subresources) -> uint32_t
     {
         const auto resolved = subresources.resolve(m_Texture->getDesc(), false);
         if (m_BindlessHandles.contains(resolved))
-            return m_BindlessHandles.at(resolved)->Index;
+            return m_BindlessHandles.at(resolved)->GetIndexInHeap();
 
         return RegisterBindlessIndex(subresources);
     }
@@ -283,12 +283,12 @@ namespace Eppo
         EP_ASSERT(mipLevel < m_MipLevels);
 
         if (const auto it = m_BindlessStorageHandles.find(mipLevel); it != m_BindlessStorageHandles.end())
-            return it->second->Index;
+            return it->second->GetIndexInHeap();
 
         const auto& descriptorManager = DeviceManager::Get()->GetRenderer()->GetDescriptorManager();
         const auto handle = CreateRef<BindlessHandle>(descriptorManager->RegisterStorage(shared_from_this(), mipLevel));
         m_BindlessStorageHandles.emplace(mipLevel, handle);
-        return handle->Index;
+        return handle->GetIndexInHeap();
     }
 
     auto Image::GetStorageDimension() const -> nvrhi::TextureDimension

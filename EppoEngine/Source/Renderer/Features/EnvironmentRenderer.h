@@ -22,6 +22,8 @@ namespace Eppo
         // Decides on the main thread whether the sky must be rebaked this frame. The physical sky follows the
         // directional light in `lights` and the camera's altitude.
         auto Prepare(const EnvironmentSettings& settings, const LightData& lights, const glm::vec3& cameraPosition) -> void;
+        // Creates this frame's bindless views; call before Upload so a table relocation cannot change an index it wrote.
+        auto RegisterBindlessViews() -> void;
         auto Upload(const nvrhi::CommandListHandle& commandList) -> void;
         // Records any pending bakes. Must run before the passes that read the environment.
         auto Bake(const SceneRenderContext& context) -> void;
@@ -80,6 +82,7 @@ namespace Eppo
 
         Ref<UniformBuffer> m_EnvironmentUB = nullptr;
         Ref<UniformBuffer> m_CubeFacesUB = nullptr;
+        Ref<Sampler> m_Sampler = nullptr;
 
         Ref<Image> m_EnvironmentCube = nullptr;
         Ref<Image> m_IrradianceCube = nullptr;

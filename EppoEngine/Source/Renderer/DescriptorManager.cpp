@@ -43,6 +43,17 @@ namespace Eppo
             manager->Release(HeapType, Index);
     }
 
+    auto BindlessHandle::GetIndexInHeap() const -> uint32_t
+    {
+        if (Index == std::numeric_limits<uint32_t>::max())
+            return Index;
+
+        if (const auto manager = Manager.lock())
+            return manager->GetIndexInHeap(HeapType, Index);
+
+        return Index;
+    }
+
     DescriptorManager::DescriptorManager()
     {
         const auto& dm = DeviceManager::Get();
@@ -130,6 +141,12 @@ namespace Eppo
         if (m_SamplerHeap)
             return m_SamplerHeap->DescriptorTable;
         return nullptr;
+    }
+
+    auto DescriptorManager::GetIndexInHeap(const BindlessHeapType type, const uint32_t slot) const -> uint32_t
+    {
+        const auto& heap = type == BindlessHeapType::Resource ? m_ResourceHeap : m_SamplerHeap;
+        return heap->DescriptorTable->getFirstDescriptorIndexInHeap() + slot;
     }
 
     auto DescriptorManager::Release(const BindlessHeapType type, uint32_t index) const -> void

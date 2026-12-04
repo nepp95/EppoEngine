@@ -49,9 +49,13 @@ TEST(Renderer, DescriptorManager_RegisterImageTakesNextResourceSlot)
     const auto& manager = CreateRef<DescriptorManager>();
     EP_REQUIRE(manager);
 
-    const auto image = Image::Create(ImageSpecification{
-        .ImageFormat = nvrhi::Format::RGBA8_UNORM, .Width = 1, .Height = 1,
-    });
+    const auto image = Image::Create(
+        ImageSpecification{
+            .ImageFormat = nvrhi::Format::RGBA8_UNORM,
+            .Width = 1,
+            .Height = 1,
+        }
+    );
     EP_REQUIRE(image);
 
     const auto& resourceHeap = manager->GetResourceHeap();
@@ -112,6 +116,70 @@ TEST(Renderer, DescriptorManager_RegisterResourceGrowsCapacityByHalfWhenFull)
 
     EXPECT_EQ(576, resourceHeap->Capacity);
     EXPECT_EQ(secondGrowth, resourceHeap->NextFreeSlot);
+}
+
+TEST(Renderer, DescriptorManager_HandleIndexesFollowTableRelocation)
+{
+    if (!Testing::AppHarness::IsAvailable())
+        return;
+
+    const auto manager = CreateRef<DescriptorManager>();
+    EP_REQUIRE(manager);
+
+    const auto& resourceHeap = manager->GetResourceHeap();
+    EP_REQUIRE(resourceHeap);
+
+    // Force one growth: on DX12 the descriptor table then moves to a new range in the shader-visible heap.
+    const uint32_t initialCapacity = resourceHeap->Capacity;
+    std::vector<Ref<UniformBuffer>> buffers;
+    std::vector<BindlessHandle> handles;
+    buffers.reserve(initialCapacity + 1);
+    handles.reserve(initialCapacity + 1);
+
+    for (uint32_t i = 0; i <= initialCapacity; i++)
+    {
+        buffers.emplace_back(CreateRef<UniformBuffer>(256));
+        handles.emplace_back(manager->Register(buffers.back()));
+    }
+
+    EP_REQUIRE(resourceHeap->Capacity > initialCapacity);
+
+    const uint32_t offset = resourceHeap->DescriptorTable->getFirstDescriptorIndexInHeap();
+
+    if (DeviceManager::Get()->GetParams().API == RendererAPI::DX12)
+        EXPECT_GT(offset, 0u);
+
+    // The handle keeps its slot for ownership, while the shader-facing index includes the table's heap offset.
+    EXPECT_EQ(offset + handles.back().Index, handles.back().GetIndexInHeap());
+}
+
+TEST(Renderer, DescriptorManager_SamplerIndexesFollowTableRelocation)
+{
+    if (!Testing::AppHarness::IsAvailable())
+        return;
+
+    const auto manager = CreateRef<DescriptorManager>();
+    EP_REQUIRE(manager);
+
+    const auto& samplerHeap = manager->GetSamplerHeap();
+    EP_REQUIRE(samplerHeap);
+
+    const uint32_t initialCapacity = samplerHeap->Capacity;
+    std::vector<Ref<Sampler>> samplers;
+    samplers.reserve(initialCapacity + 1);
+
+    for (uint32_t i = 0; i <= initialCapacity; i++)
+        samplers.emplace_back(Sampler::Create({}, manager));
+
+    EP_REQUIRE(samplerHeap->Capacity > initialCapacity);
+
+    const uint32_t offset = samplerHeap->DescriptorTable->getFirstDescriptorIndexInHeap();
+
+    if (DeviceManager::Get()->GetParams().API == RendererAPI::DX12)
+        EXPECT_GT(offset, 0u);
+
+    const auto& sampler = samplers.back();
+    EXPECT_EQ(offset + sampler->GetBindlessHandle().Index, sampler->GetBindlessIndex());
 }
 
 TEST(Renderer, DescriptorManager_RegisterSamplerIncreasesCapacityIfFull)
@@ -277,7 +345,7 @@ TEST(Renderer, DescriptorManager_ResourcesGrowWithCapacity)
     EXPECT_EQ(samplerHeap->Capacity, samplerHeap->Resources.size());
 
     const auto& last = samplers.back();
-    EXPECT_TRUE(samplerHeap->Resources.at(last->GetBindlessIndex()).Get() == last->GetSampler().Get());
+    EXPECT_TRUE(samplerHeap->Resources.at(last->GetBindlessHandle().Index).Get() == last->GetSampler().Get());
 }
 
 TEST(Renderer, DescriptorManager_ReleasedSlotIsReused)
