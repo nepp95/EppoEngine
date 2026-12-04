@@ -1,47 +1,47 @@
 {
     "Assets": [
         {
-            "Filepath": "Textures\\kloofendal_48d_partly_cloudy_puresky_2k.hdr",
+            "Filepath": "Textures/kloofendal_48d_partly_cloudy_puresky_2k.hdr",
             "Handle": 9446329736917411582,
             "Type": "Texture"
         },
         {
-            "Filepath": "Meshes\\main_sponza\\NewSponza_Main_glTF_003.gltf",
+            "Filepath": "Meshes/main_sponza/NewSponza_Main_glTF_003.gltf",
             "Handle": 13075392022024015801,
             "Type": "Mesh"
         },
         {
-            "Filepath": "Meshes\\sponza_curtains\\NewSponza_Curtains_glTF.gltf",
+            "Filepath": "Meshes/sponza_curtains/NewSponza_Curtains_glTF.gltf",
             "Handle": 13075392022024015802,
             "Type": "Mesh"
         },
         {
-            "Filepath": "Scenes\\Sponza.epscene",
+            "Filepath": "Scenes/Sponza.epscene",
             "Handle": 13075392022024015803,
             "Type": "Scene"
         },
         {
-            "Filepath": "Meshes\\pbr_showcase.gltf",
+            "Filepath": "Meshes/pbr_showcase.gltf",
             "Handle": 16319850260215055169,
             "Type": "Mesh"
         },
         {
-            "Filepath": "Meshes\\MaterialGrid.gltf",
+            "Filepath": "Meshes/MaterialGrid.gltf",
             "Handle": 16947839201328583451,
             "Type": "Mesh"
         },
         {
-            "Filepath": "Scenes\\MaterialGrid.epscene",
+            "Filepath": "Scenes/MaterialGrid.epscene",
             "Handle": 16947839201328583452,
             "Type": "Scene"
         },
         {
-            "Filepath": "Meshes\\player.glb",
+            "Filepath": "Meshes/player.glb",
             "Handle": 17559226157527298045,
             "Type": "Mesh"
         },
         {
-            "Filepath": "Scenes\\Def.epscene",
+            "Filepath": "Scenes/Def.epscene",
             "Handle": 18159251541775323644,
             "Type": "Scene"
         }
