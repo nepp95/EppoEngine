@@ -4,8 +4,10 @@
 #include "Panels/GpuMemoryPanel.h"
 #include "Panels/LogPanel.h"
 #include "Panels/PropertyPanel.h"
+#include "Panels/PropertyWidgets.h"
 #include "Panels/SceneHierarchyPanel.h"
 #include "Panels/SceneSettingsPanel.h"
+#include "UI/Dialog.h"
 
 #include <glm/gtc/type_ptr.hpp>
 #include <imgui_stdlib.h>
@@ -1015,14 +1017,16 @@ namespace Eppo
 
     auto EditorLayer::UI_NewProjectPopup() -> void
     {
-        constexpr ImGuiWindowFlags windowFlags =
-            ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize;
-        if (ImGui::BeginPopupModal("New Project", nullptr, windowFlags))
+        if (UI::BeginPopupModal("New Project"))
         {
             static std::string projectName;
 
-            ImGui::Text("Project Name");
-            ImGui::InputText("##ProjectName", &projectName);
+            if (PropertyWidgets::BeginTable("##NewProject"))
+            {
+                PropertyWidgets::Label("Project Name");
+                ImGui::InputText("##ProjectName", &projectName);
+                PropertyWidgets::EndTable();
+            }
 
             const auto projectPath = Project::GetProjectsDirectory() / projectName;
             const bool projectExists = !projectName.empty() && FS::Exists(projectPath);
@@ -1035,18 +1039,18 @@ namespace Eppo
             }
             else if (!projectName.empty())
             {
-                ImGui::Text("Project path: \n%s", projectPath.string().c_str());
+                ImGui::TextWrapped("Project path: \n%s", projectPath.string().c_str());
             }
 
-            if (ImGui::Button("Cancel", ImVec2(100, 30)))
-                ImGui::CloseCurrentPopup();
+            UI::BeginButtonGroup(2);
 
-            ImGui::SameLine();
+            if (UI::Button("Cancel"))
+                ImGui::CloseCurrentPopup();
 
             if (projectExists)
                 ImGui::BeginDisabled();
 
-            if (ImGui::Button("Create", ImVec2(100, 30)))
+            if (UI::Button("Create", true))
             {
                 NewProject(projectName);
                 ImGui::CloseCurrentPopup();
@@ -1055,7 +1059,8 @@ namespace Eppo
             if (projectExists)
                 ImGui::EndDisabled();
 
-            ImGui::EndPopup();
+            UI::EndButtonGroup();
+            UI::EndPopup();
         }
     }
 
@@ -1066,23 +1071,20 @@ namespace Eppo
         if (!m_RelationshipRepairNotices.empty() && !ImGui::IsPopupOpen("Scene hierarchy repaired"))
             ImGui::OpenPopup("Scene hierarchy repaired");
 
-        constexpr ImGuiWindowFlags windowFlags =
-            ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize;
-        ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-        ImGui::SetNextWindowSizeConstraints(ImVec2(420.0f, 0.0f), ImVec2(700.0f, FLT_MAX));
-        if (ImGui::BeginPopupModal("Scene hierarchy repaired", nullptr, windowFlags))
+        if (UI::BeginPopupModal("Scene hierarchy repaired", 520.0f))
         {
-            ImGui::TextWrapped("Invalid parent/child links were removed while loading the scene. No entities were deleted.");
-            ImGui::Separator();
+            UI::Header("Invalid parent/child links were removed while loading the scene. No entities were deleted.");
             for (const std::string& notice : m_RelationshipRepairNotices)
                 ImGui::BulletText("%s", notice.c_str());
 
-            if (ImGui::Button("OK", ImVec2(100.0f, 30.0f)))
+            UI::BeginButtonGroup(1);
+            if (UI::Button("OK", true))
             {
                 m_RelationshipRepairNotices.clear();
                 ImGui::CloseCurrentPopup();
             }
-            ImGui::EndPopup();
+            UI::EndButtonGroup();
+            UI::EndPopup();
         }
     }
 
@@ -1094,27 +1096,30 @@ namespace Eppo
             m_ExportOptionsPopup = false;
         }
 
-        constexpr ImGuiWindowFlags windowFlags =
-            ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize;
-        ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-        if (ImGui::BeginPopupModal("Export Game", nullptr, windowFlags))
+        if (UI::BeginPopupModal("Export Game", 360.0f))
         {
-            ImGui::TextUnformatted("Configurations");
-            ImGui::Checkbox("Debug", &m_ExportDebug);
-            ImGui::Checkbox("Release", &m_ExportRelease);
-            ImGui::Separator();
+            if (PropertyWidgets::BeginTable("##ExportGame"))
+            {
+                PropertyWidgets::Label("Configurations");
+                ImGui::Checkbox("Debug", &m_ExportDebug);
+                ImGui::Checkbox("Release", &m_ExportRelease);
+                PropertyWidgets::EndTable();
+            }
+
+            UI::BeginButtonGroup(2);
+            if (UI::Button("Cancel"))
+                ImGui::CloseCurrentPopup();
 
             ImGui::BeginDisabled(!m_ExportDebug && !m_ExportRelease);
-            if (ImGui::Button("Export", ImVec2(100.0f, 30.0f)))
+            if (UI::Button("Export", true))
             {
                 ImGui::CloseCurrentPopup();
                 ExportGame();
             }
             ImGui::EndDisabled();
-            ImGui::SameLine();
-            if (ImGui::Button("Cancel", ImVec2(100.0f, 30.0f)))
-                ImGui::CloseCurrentPopup();
-            ImGui::EndPopup();
+
+            UI::EndButtonGroup();
+            UI::EndPopup();
         }
     }
 
@@ -1126,10 +1131,7 @@ namespace Eppo
             m_ExportProgressPopup = false;
         }
 
-        constexpr ImGuiWindowFlags windowFlags =
-            ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize;
-        ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-        if (ImGui::BeginPopupModal("Exporting Game", nullptr, windowFlags))
+        if (UI::BeginPopupModal("Exporting Game", 460.0f))
         {
             float progress = 0.0f;
             std::string phase;
@@ -1139,9 +1141,9 @@ namespace Eppo
                 phase = m_ExportPhase;
             }
 
-            ImGui::TextUnformatted(phase.c_str());
+            UI::Header(phase.c_str());
             const auto progressText = std::format("{:.0f}%", progress * 100.0f);
-            ImGui::ProgressBar(progress, ImVec2(440.0f, 0.0f), progressText.c_str());
+            ImGui::ProgressBar(progress, ImVec2(-FLT_MIN, 0.0f), progressText.c_str());
 
             if (m_ExportFuture.valid() && m_ExportFuture.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
             {
@@ -1158,7 +1160,7 @@ namespace Eppo
                 m_ExportResultPopup = true;
                 ImGui::CloseCurrentPopup();
             }
-            ImGui::EndPopup();
+            UI::EndPopup();
         }
     }
 
@@ -1170,13 +1172,9 @@ namespace Eppo
             m_ExportResultPopup = false;
         }
 
-        constexpr ImGuiWindowFlags windowFlags =
-            ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize;
-        ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-        ImGui::SetNextWindowSizeConstraints(ImVec2(460.0f, 0.0f), ImVec2(760.0f, FLT_MAX));
-        if (ImGui::BeginPopupModal("Export Result", nullptr, windowFlags))
+        if (UI::BeginPopupModal("Export Result", 520.0f))
         {
-            ImGui::TextUnformatted(m_ExportResult.Success ? "Export succeeded" : "Export failed");
+            UI::Header(m_ExportResult.Success ? "Export succeeded" : "Export failed");
             if (m_ExportResult.Success)
                 ImGui::TextWrapped("Output: %s", m_ExportResult.OutputPath.string().c_str());
 
@@ -1185,9 +1183,11 @@ namespace Eppo
             for (const auto& error : m_ExportResult.Errors)
                 ImGui::BulletText("Error: %s", error.c_str());
 
-            if (ImGui::Button("OK", ImVec2(100.0f, 30.0f)))
+            UI::BeginButtonGroup(1);
+            if (UI::Button("OK", true))
                 ImGui::CloseCurrentPopup();
-            ImGui::EndPopup();
+            UI::EndButtonGroup();
+            UI::EndPopup();
         }
     }
 

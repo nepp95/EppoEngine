@@ -1,12 +1,15 @@
 #include "Panels/ContentBrowserPanel.h"
 
+#include "Panels/PropertyWidgets.h"
 #include "Renderer/Image.h"
+#include "UI/Dialog.h"
 
 #include <imgui.h>
 #include <imgui_stdlib.h>
 
 #include <algorithm>
 #include <cctype>
+#include <format>
 #include <ranges>
 
 namespace Eppo
@@ -395,18 +398,28 @@ namespace Eppo
 			m_OpenDeletePopup = false;
 		}
 
-		if (ImGui::BeginPopupModal("Rename##cb", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+		if (UI::BeginPopupModal("Rename##cb", 380.0f))
 		{
-			ImGui::InputText("##cb_rename", &m_RenameBuffer);
-
-			if (ImGui::Button("Rename", ImVec2(100.0f, 0.0f)) && !m_RenameBuffer.empty())
+			if (PropertyWidgets::BeginTable("##cb_rename_table"))
 			{
-                if (const auto newPath = m_RenameTarget.parent_path() / m_RenameBuffer; !FS::Exists(newPath))
+				PropertyWidgets::Label("Name");
+				ImGui::InputText("##cb_rename", &m_RenameBuffer);
+				PropertyWidgets::EndTable();
+			}
+
+			UI::BeginButtonGroup(2);
+
+			if (UI::Button("Cancel"))
+				ImGui::CloseCurrentPopup();
+
+			if (UI::Button("Rename", true) && !m_RenameBuffer.empty())
+			{
+				if (const auto newPath = m_RenameTarget.parent_path() / m_RenameBuffer; !FS::Exists(newPath))
 				{
 					const auto& assetManager = Project::GetActive()->GetAssetManager();
 
-                    if (const AssetHandle handle = assetManager->GetHandleForPath(m_RenameTarget);
-                        FS::Move(m_RenameTarget, newPath) && handle)
+					if (const AssetHandle handle = assetManager->GetHandleForPath(m_RenameTarget);
+						FS::Move(m_RenameTarget, newPath) && handle)
 					{
 						assetManager->GetMetadata(handle).Filepath = Project::GetAssetRelativeFilepath(newPath);
 						assetManager->SerializeAssetRegistry();
@@ -420,29 +433,28 @@ namespace Eppo
 				ImGui::CloseCurrentPopup();
 			}
 
-			ImGui::SameLine();
-			if (ImGui::Button("Cancel", ImVec2(100.0f, 0.0f)))
-				ImGui::CloseCurrentPopup();
-
-			ImGui::EndPopup();
+			UI::EndButtonGroup();
+			UI::EndPopup();
 		}
 
-		if (ImGui::BeginPopupModal("Delete?##cb", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+		if (UI::BeginPopupModal("Delete?##cb", 380.0f))
 		{
-			ImGui::Text("Delete '%s'?", m_DeleteTarget.filename().string().c_str());
+			UI::Header(std::format("Delete '{}'?", m_DeleteTarget.filename().string()).c_str());
 			ImGui::TextDisabled("This cannot be undone.");
 
-			if (ImGui::Button("Delete", ImVec2(100.0f, 0.0f)))
+			UI::BeginButtonGroup(2);
+
+			if (UI::Button("Cancel"))
+				ImGui::CloseCurrentPopup();
+
+			if (UI::Button("Delete", true))
 			{
 				DeletePath(m_DeleteTarget);
 				ImGui::CloseCurrentPopup();
 			}
 
-			ImGui::SameLine();
-			if (ImGui::Button("Cancel", ImVec2(100.0f, 0.0f)))
-				ImGui::CloseCurrentPopup();
-
-			ImGui::EndPopup();
+			UI::EndButtonGroup();
+			UI::EndPopup();
 		}
 	}
 
