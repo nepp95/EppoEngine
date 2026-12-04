@@ -203,6 +203,83 @@ TEST(Renderer, DescriptorManager_RetiredSlotIsNotReusedUntilTheGpuIsDone)
     EXPECT_EQ(retired, resourceHeap->FreeList.back());
 }
 
+TEST(Renderer, DescriptorManager_SlotHoldsItsResource)
+{
+    if (!Testing::AppHarness::IsAvailable())
+        return;
+
+    const auto manager = CreateRef<DescriptorManager>();
+    EP_REQUIRE(manager);
+
+    const auto& resourceHeap = manager->GetResourceHeap();
+    EP_REQUIRE(resourceHeap);
+    EXPECT_EQ(resourceHeap->Capacity, resourceHeap->Resources.size());
+
+    const auto buffer = CreateRef<UniformBuffer>(256);
+    const auto handle = manager->Register(buffer);
+    EP_REQUIRE(handle.Index < resourceHeap->Resources.size());
+
+    EXPECT_TRUE(resourceHeap->Resources.at(handle.Index).Get() == buffer->GetBuffer().Get());
+}
+
+TEST(Renderer, DescriptorManager_ReleasedSlotKeepsItsResourceUntilTheGpuIsDone)
+{
+    if (!Testing::AppHarness::IsAvailable())
+        return;
+
+    const auto manager = CreateRef<DescriptorManager>();
+    EP_REQUIRE(manager);
+
+    const auto& resourceHeap = manager->GetResourceHeap();
+    EP_REQUIRE(resourceHeap);
+
+    uint32_t index = std::numeric_limits<uint32_t>::max();
+    nvrhi::IResource* resource = nullptr;
+    {
+        const auto buffer = CreateRef<UniformBuffer>(256);
+        const auto handle = manager->Register(buffer);
+        index = handle.Index;
+        resource = buffer->GetBuffer().Get();
+    }
+
+    // The buffer and its handle are gone, but an in-flight frame may still read the descriptor, so the heap's
+    // reference must keep the GPU buffer alive through retirement and the wait on the GPU.
+    EXPECT_TRUE(resourceHeap->Resources.at(index).Get() == resource);
+    manager->CollectGarbage();
+    EXPECT_TRUE(resourceHeap->Resources.at(index).Get() == resource);
+
+    ReclaimRetiredSlots(manager);
+    EXPECT_TRUE(resourceHeap->Resources.at(index) == nullptr);
+}
+
+TEST(Renderer, DescriptorManager_ResourcesGrowWithCapacity)
+{
+    if (!Testing::AppHarness::IsAvailable())
+        return;
+
+    const auto manager = CreateRef<DescriptorManager>();
+    EP_REQUIRE(manager);
+
+    const auto& samplerHeap = manager->GetSamplerHeap();
+    EP_REQUIRE(samplerHeap);
+
+    const uint32_t initialCapacity = samplerHeap->Capacity;
+    std::vector<Ref<Sampler>> samplers;
+    samplers.reserve(initialCapacity + 1);
+    for (uint32_t i = 0; i <= initialCapacity; i++)
+    {
+        samplers.emplace_back(Sampler::Create({}, manager));
+        EP_REQUIRE(samplers.back());
+    }
+
+    // The last sampler forced the heap to grow; its slot lies past the old capacity.
+    EP_REQUIRE(samplerHeap->Capacity > initialCapacity);
+    EXPECT_EQ(samplerHeap->Capacity, samplerHeap->Resources.size());
+
+    const auto& last = samplers.back();
+    EXPECT_TRUE(samplerHeap->Resources.at(last->GetBindlessIndex()).Get() == last->GetSampler().Get());
+}
+
 TEST(Renderer, DescriptorManager_ReleasedSlotIsReused)
 {
     if (!Testing::AppHarness::IsAvailable())
