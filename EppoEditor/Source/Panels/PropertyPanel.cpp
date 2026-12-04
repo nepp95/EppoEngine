@@ -18,7 +18,7 @@ namespace Eppo
             const std::string label = "##" + field.Name;
             void* data = value.Buffer.data();
 
-            PropertyWidgets::Label(field.Name.c_str());
+            UI::Label(field.Name.c_str());
 
             switch (field.Type)
             {
@@ -61,7 +61,7 @@ namespace Eppo
         // The lock toggles of a rigid body: one row with an X, Y and Z checkbox.
         static auto DrawAxisLocks(const char* label, bool& x, bool& y, bool& z) -> void
         {
-            PropertyWidgets::Label(label);
+            UI::Label(label);
             ImGui::PushID(label);
             ImGui::Checkbox("X", &x);
             ImGui::SameLine();
@@ -75,13 +75,13 @@ namespace Eppo
         template<typename T>
         static auto DrawColliderMaterial(T& component) -> void
         {
-            PropertyWidgets::Label("Offset");
+            UI::Label("Offset");
             ImGui::DragFloat3("##Offset", &component.Offset.x, 0.05f);
-            PropertyWidgets::Label("Density");
+            UI::Label("Density");
             ImGui::DragFloat("##Density", &component.Density, 0.05f, 0.0f, 0.0f);
-            PropertyWidgets::Label("Friction");
+            UI::Label("Friction");
             ImGui::DragFloat("##Friction", &component.Friction, 0.01f, 0.0f, 1.0f);
-            PropertyWidgets::Label("Restitution");
+            UI::Label("Restitution");
             ImGui::DragFloat("##Restitution", &component.Restitution, 0.01f, 0.0f, 1.0f);
         }
     }
@@ -133,13 +133,13 @@ namespace Eppo
                 // A label column sized to the longest label leaves the three fields as much room as possible.
                 const float labelWidth = ImGui::CalcTextSize("Translation").x + ImGui::GetStyle().ItemSpacing.x;
 
-                if (!PropertyWidgets::BeginTable("##Transform", labelWidth))
+                if (!UI::BeginTable("##Transform", labelWidth))
                     return;
 
-                PropertyWidgets::Vec3("Translation", component.Translation, 0.0f);
-                PropertyWidgets::Vec3("Rotation", component.Rotation, 0.0f);
-                PropertyWidgets::Vec3("Scale", component.Scale, 1.0f);
-                PropertyWidgets::EndTable();
+                UI::Vec3("Translation", component.Translation, 0.0f);
+                UI::Vec3("Rotation", component.Rotation, 0.0f);
+                UI::Vec3("Scale", component.Scale, 1.0f);
+                UI::EndTable();
             },
             false
         );
@@ -153,9 +153,9 @@ namespace Eppo
                 const std::string text =
                     assigned ? assetManager->GetOrLoadAsset<Mesh>(component.MeshHandle)->GetName() : "None (drop a mesh)";
 
-                PropertyWidgets::Label("Mesh");
+                UI::Label("Mesh");
 
-                const bool trailingClicked = PropertyWidgets::AssetSlot(
+                const bool trailingClicked = UI::AssetSlot(
                     "MeshSlot", text, assigned, AssetType::Mesh, assigned ? "X" : "+",
                     [&component](const AssetHandle handle)
                     {
@@ -197,23 +197,23 @@ namespace Eppo
             "Camera", entity,
             [](auto& component) -> auto
             {
-                PropertyWidgets::Label("Primary");
+                UI::Label("Primary");
                 ImGui::Checkbox("##Primary", &component.Primary);
 
                 float verticalFov = component.Camera.GetPerspectiveVerticalFov();
-                PropertyWidgets::Label("Vertical FOV");
+                UI::Label("Vertical FOV");
 
                 if (ImGui::DragFloat("##VerticalFov", &verticalFov, 0.1f, 1.0f, 179.0f))
                     component.Camera.SetPerspectiveVerticalFov(verticalFov);
 
                 float nearClip = component.Camera.GetPerspectiveNearClip();
-                PropertyWidgets::Label("Near Clip");
+                UI::Label("Near Clip");
 
                 if (ImGui::DragFloat("##NearClip", &nearClip, 0.01f, 0.001f, 0.0f))
                     component.Camera.SetPerspectiveNearClip(nearClip);
 
                 float farClip = component.Camera.GetPerspectiveFarClip();
-                PropertyWidgets::Label("Far Clip");
+                UI::Label("Far Clip");
 
                 if (ImGui::DragFloat("##FarClip", &farClip, 1.0f, 0.0f, 0.0f))
                     component.Camera.SetPerspectiveFarClip(farClip);
@@ -224,17 +224,17 @@ namespace Eppo
             "Directional Light", entity,
             [](auto& component) -> auto
             {
-                PropertyWidgets::Label("Color");
+                UI::Label("Color");
                 ImGui::ColorEdit3("##Color", glm::value_ptr(component.Color));
 
-                PropertyWidgets::Label("Illuminance (lux)");
+                UI::Label("Illuminance (lux)");
                 ImGui::DragFloat("##Illuminance", &component.Intensity, 100.0f, 0.0f, 200000.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
                 ImGui::SetItemTooltip("Direct sunlight ~100,000 lx, overcast daylight ~10,000 lx, moonlight ~0.3 lx.");
 
                 if (component.Intensity < 0.0f)
                     component.Intensity = 0.0f;
 
-                PropertyWidgets::Label("Angular diameter");
+                UI::Label("Angular diameter");
                 ImGui::DragFloat("##AngularDiameter", &component.AngularDiameter, 0.01f, 0.0f, 10.0f, "%.2f deg");
                 ImGui::SetItemTooltip("Apparent size of the light source; the sun is ~0.53 deg. Larger values soften shadows faster.");
             }
@@ -244,17 +244,17 @@ namespace Eppo
             "Point Light", entity,
             [](auto& component) -> auto
             {
-                PropertyWidgets::Label("Color");
+                UI::Label("Color");
                 ImGui::ColorEdit3("##Color", glm::value_ptr(component.Color));
 
-                PropertyWidgets::Label("Power (lm)");
+                UI::Label("Power (lm)");
                 ImGui::DragFloat("##Power", &component.Intensity, 10.0f, 0.0f, 1000000.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
                 ImGui::SetItemTooltip("Luminous power. A 60 W incandescent bulb emits ~800 lm, a candle ~12 lm.");
 
                 if (component.Intensity < 0.0f)
                     component.Intensity = 0.0f;
 
-                PropertyWidgets::Label("Range");
+                UI::Label("Range");
                 ImGui::DragFloat("##Range", &component.Range, 0.1f, 0.01f, 0.0f);
 
                 if (component.Range < 0.01f)
@@ -276,11 +276,11 @@ namespace Eppo
                 const auto& classes = scriptEngine.GetClasses();
                 const bool valid = scriptEngine.IsValidScriptClass(component.ClassName);
 
-                if (!PropertyWidgets::BeginTable("##ScriptFields"))
+                if (!UI::BeginTable("##ScriptFields"))
                     return;
 
                 const char* preview = component.ClassName.empty() ? "(none)" : component.ClassName.c_str();
-                PropertyWidgets::Label("Class");
+                UI::Label("Class");
 
                 if (ImGui::BeginCombo("##Class", preview))
                 {
@@ -342,7 +342,7 @@ namespace Eppo
                     ImGui::PopID();
                 }
 
-                PropertyWidgets::EndTable();
+                UI::EndTable();
 
                 if (!component.ClassName.empty() && !valid)
                     ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "Unknown script class");
@@ -356,16 +356,16 @@ namespace Eppo
             {
                 const char* types[] = { "Static", "Kinematic", "Dynamic" };
                 int current = static_cast<int>(component.Type);
-                PropertyWidgets::Label("Body Type");
+                UI::Label("Body Type");
 
                 if (ImGui::Combo("##BodyType", &current, types, IM_ARRAYSIZE(types)))
                     component.Type = static_cast<RigidBodyComponent::BodyType>(current);
 
-                PropertyWidgets::Label("Gravity Scale");
+                UI::Label("Gravity Scale");
                 ImGui::DragFloat("##GravityScale", &component.GravityScale, 0.05f, 0.0f, 0.0f);
-                PropertyWidgets::Label("Linear Damping");
+                UI::Label("Linear Damping");
                 ImGui::DragFloat("##LinearDamping", &component.LinearDamping, 0.01f, 0.0f, 0.0f);
-                PropertyWidgets::Label("Angular Damping");
+                UI::Label("Angular Damping");
                 ImGui::DragFloat("##AngularDamping", &component.AngularDamping, 0.01f, 0.0f, 0.0f);
 
                 Utils::DrawAxisLocks("Lock Position", component.LockLinearX, component.LockLinearY, component.LockLinearZ);
@@ -377,7 +377,7 @@ namespace Eppo
             "Box Collider", entity,
             [](auto& component)
             {
-                PropertyWidgets::Label("Half Size");
+                UI::Label("Half Size");
                 ImGui::DragFloat3("##HalfSize", &component.HalfSize.x, 0.05f, 0.0f, 0.0f);
                 Utils::DrawColliderMaterial(component);
             }
@@ -387,7 +387,7 @@ namespace Eppo
             "Sphere Collider", entity,
             [](auto& component)
             {
-                PropertyWidgets::Label("Radius");
+                UI::Label("Radius");
                 ImGui::DragFloat("##Radius", &component.Radius, 0.05f, 0.0f, 0.0f);
                 Utils::DrawColliderMaterial(component);
             }
@@ -397,9 +397,9 @@ namespace Eppo
             "Capsule Collider", entity,
             [](auto& component)
             {
-                PropertyWidgets::Label("Radius");
+                UI::Label("Radius");
                 ImGui::DragFloat("##Radius", &component.Radius, 0.05f, 0.0f, 0.0f);
-                PropertyWidgets::Label("Height");
+                UI::Label("Height");
                 ImGui::DragFloat("##Height", &component.Height, 0.05f, 0.0f, 0.0f);
                 Utils::DrawColliderMaterial(component);
             }
@@ -409,9 +409,9 @@ namespace Eppo
             "Cylinder Collider", entity,
             [](auto& component)
             {
-                PropertyWidgets::Label("Radius");
+                UI::Label("Radius");
                 ImGui::DragFloat("##Radius", &component.Radius, 0.05f, 0.0f, 0.0f);
-                PropertyWidgets::Label("Height");
+                UI::Label("Height");
                 ImGui::DragFloat("##Height", &component.Height, 0.05f, 0.0f, 0.0f);
                 Utils::DrawColliderMaterial(component);
             }
@@ -450,12 +450,12 @@ namespace Eppo
         const bool opened = ImGui::CollapsingHeader(label, &keepComponent, ImGuiTreeNodeFlags_DefaultOpen);
 
         // Components that lay out their own rows (the script fields table) opt out of the shared property table.
-        if (opened && (!propertyTable || PropertyWidgets::BeginTable("##Properties")))
+        if (opened && (!propertyTable || UI::BeginTable("##Properties")))
         {
             uiFn(c);
 
             if (propertyTable)
-                PropertyWidgets::EndTable();
+                UI::EndTable();
 
             ImGui::Spacing();
         }

@@ -403,8 +403,7 @@ namespace Eppo
             const ImVec2 imageMin = ImGui::GetItemRectMin();
             const ImVec2 imageMax = ImGui::GetItemRectMax();
             Input::SetViewportBounds(
-                { imageMin.x - mainPos.x, imageMin.y - mainPos.y },
-                { imageMax.x - mainPos.x, imageMax.y - mainPos.y }
+                { imageMin.x - mainPos.x, imageMin.y - mainPos.y }, { imageMax.x - mainPos.x, imageMax.y - mainPos.y }
             );
         }
 
@@ -1064,11 +1063,11 @@ namespace Eppo
         {
             static std::string projectName;
 
-            if (PropertyWidgets::BeginTable("##NewProject"))
+            if (UI::BeginTable("##NewProject"))
             {
-                PropertyWidgets::Label("Project Name");
+                UI::Label("Project Name");
                 ImGui::InputText("##ProjectName", &projectName);
-                PropertyWidgets::EndTable();
+                UI::EndTable();
             }
 
             const auto projectPath = Project::GetProjectsDirectory() / projectName;
@@ -1141,12 +1140,12 @@ namespace Eppo
 
         if (UI::BeginPopupModal("Export Game", 360.0f))
         {
-            if (PropertyWidgets::BeginTable("##ExportGame"))
+            if (UI::BeginTable("##ExportGame"))
             {
-                PropertyWidgets::Label("Configurations");
+                UI::Label("Configurations");
                 ImGui::Checkbox("Debug", &m_ExportDebug);
                 ImGui::Checkbox("Release", &m_ExportRelease);
-                PropertyWidgets::EndTable();
+                UI::EndTable();
             }
 
             UI::BeginButtonGroup(2);
@@ -1262,9 +1261,9 @@ namespace Eppo
             {
                 case PreferencesCategory::Editor:
                 {
-                    if (PropertyWidgets::BeginTable("##EditorPreferences"))
+                    if (UI::BeginTable("##EditorPreferences"))
                     {
-                        PropertyWidgets::Label("UI font size");
+                        UI::Label("UI font size");
                         int fontSize = static_cast<int>(m_PendingPreferences.FontSize);
                         if (ImGui::SliderInt(
                                 "##FontSize", &fontSize, static_cast<int>(Preferences::MinFontSize),
@@ -1276,22 +1275,22 @@ namespace Eppo
                         if (ImGui::IsItemDeactivatedAfterEdit())
                             imGuiLayer->SetFontSize(m_PendingPreferences.FontSize);
 
-                        PropertyWidgets::Label("Startup project");
+                        UI::Label("Startup project");
                         constexpr const char* startupProjects[] = { "Reopen last project", "No project" };
                         int startupProject = static_cast<int>(m_PendingPreferences.Startup);
                         if (ImGui::Combo("##StartupProject", &startupProject, startupProjects, IM_ARRAYSIZE(startupProjects)))
                             m_PendingPreferences.Startup = static_cast<StartupProject>(startupProject);
 
-                        PropertyWidgets::EndTable();
+                        UI::EndTable();
                     }
                     break;
                 }
 
                 case PreferencesCategory::Renderer:
                 {
-                    if (PropertyWidgets::BeginTable("##RendererPreferences"))
+                    if (UI::BeginTable("##RendererPreferences"))
                     {
-                        PropertyWidgets::Label("Graphics API");
+                        UI::Label("Graphics API");
 #if defined(EP_PLATFORM_WINDOWS)
                         constexpr ImGuiSelectableFlags dx12Flags = ImGuiSelectableFlags_None;
 #else
@@ -1309,7 +1308,7 @@ namespace Eppo
                             ImGui::EndCombo();
                         }
 
-                        PropertyWidgets::EndTable();
+                        UI::EndTable();
                     }
 
                     if (m_Preferences.GraphicsAPI != DeviceManager::Get()->GetParams().API)

@@ -400,11 +400,11 @@ namespace Eppo
 
 		if (UI::BeginPopupModal("Rename##cb", 380.0f))
 		{
-			if (PropertyWidgets::BeginTable("##cb_rename_table"))
+			if (UI::BeginTable("##cb_rename_table"))
 			{
-				PropertyWidgets::Label("Name");
+				UI::Label("Name");
 				ImGui::InputText("##cb_rename", &m_RenameBuffer);
-				PropertyWidgets::EndTable();
+				UI::EndTable();
 			}
 
 			UI::BeginButtonGroup(2);
