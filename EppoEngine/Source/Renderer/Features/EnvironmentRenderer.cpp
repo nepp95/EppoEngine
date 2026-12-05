@@ -154,6 +154,13 @@ namespace Eppo
 
         m_EnvironmentUB = CreateRef<UniformBuffer>(sizeof(EnvironmentData), "UniformBuffer Environment");
         m_CubeFacesUB = CreateRef<UniformBuffer>(sizeof(glm::mat4) * 6, "UniformBuffer Cube Faces");
+        m_Sampler = DeviceManager::Get()->GetRenderer()->GetSampler(
+            SamplerSpecification{
+                .AddressModeU = nvrhi::SamplerAddressMode::Clamp,
+                .AddressModeV = nvrhi::SamplerAddressMode::Clamp,
+                .AddressModeW = nvrhi::SamplerAddressMode::Clamp,
+            }
+        );
     }
 
     auto EnvironmentRenderer::Prepare(const EnvironmentSettings& settings, const LightData& lights, const glm::vec3& cameraPosition) -> void
@@ -257,6 +264,28 @@ namespace Eppo
         m_PendingSkybox = skybox;
     }
 
+    auto EnvironmentRenderer::RegisterBindlessViews() -> void
+    {
+        // Every bindless view this frame can sample, resolved before Upload writes any index: growing the descriptor
+        // table relocates it, which changes every heap index.
+        if (m_PendingSky)
+        {
+            for (uint32_t mip = 0; mip + 1 < m_EnvironmentCube->GetMipLevels(); mip++)
+                static_cast<void>(m_EnvironmentCube->GetBindlessIndex(nvrhi::TextureSubresourceSet(mip, 1, 0, 6)));
+
+            if (m_PendingSkybox)
+                static_cast<void>(m_PendingSkybox->GetBindlessIndex());
+        }
+
+        static_cast<void>(m_EnvironmentCube->GetBindlessIndex());
+        static_cast<void>(m_IrradianceCube->GetBindlessIndex());
+        static_cast<void>(m_PrefilterCube->GetBindlessIndex());
+        static_cast<void>(m_DfgLut->GetBindlessIndex());
+        static_cast<void>(m_Sampler->GetBindlessIndex());
+
+        m_Atmosphere->RegisterBindlessViews();
+    }
+
     auto EnvironmentRenderer::Upload(const nvrhi::CommandListHandle& commandList) -> void
     {
         if (!m_CubeFacesUploaded)
@@ -270,35 +299,14 @@ namespace Eppo
             m_CubeFacesUploaded = true;
         }
 
-        // Resolve every bindless view up front: registering one can grow the descriptor heap, which would invalidate
-        // descriptor sets already bound in this frame's command list.
-        if (m_PendingSky)
-        {
-            for (uint32_t mip = 0; mip + 1 < m_EnvironmentCube->GetMipLevels(); mip++)
-                static_cast<void>(m_EnvironmentCube->GetBindlessIndex(nvrhi::TextureSubresourceSet(mip, 1, 0, 6)));
-
-            if (m_PendingSkybox)
-                static_cast<void>(m_PendingSkybox->GetBindlessIndex());
-        }
-
         // Bound by the sky passes in every mode, so always valid.
         m_Atmosphere->Upload(commandList);
 
-        const auto& renderer = DeviceManager::Get()->GetRenderer();
         m_EnvironmentData.EnvironmentCubeIndex = m_EnvironmentCube->GetBindlessIndex();
         m_EnvironmentData.IrradianceCubeIndex = m_IrradianceCube->GetBindlessIndex();
         m_EnvironmentData.PrefilterCubeIndex = m_PrefilterCube->GetBindlessIndex();
         m_EnvironmentData.DfgLutIndex = m_DfgLut->GetBindlessIndex();
-
-        m_EnvironmentData.SamplerIndex = renderer
-                                             ->GetSampler(
-                                                 SamplerSpecification{
-                                                     .AddressModeU = nvrhi::SamplerAddressMode::Clamp,
-                                                     .AddressModeV = nvrhi::SamplerAddressMode::Clamp,
-                                                     .AddressModeW = nvrhi::SamplerAddressMode::Clamp,
-                                                 }
-                                             )
-                                             ->GetBindlessIndex();
+        m_EnvironmentData.SamplerIndex = m_Sampler->GetBindlessIndex();
 
         m_EnvironmentUB->SetData(commandList, &m_EnvironmentData, sizeof(EnvironmentData));
     }

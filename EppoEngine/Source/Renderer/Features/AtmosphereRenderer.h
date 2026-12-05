@@ -24,6 +24,8 @@ namespace Eppo
         AtmosphereRenderer();
 
         auto Prepare(const AtmosphereSettings& settings, const AtmosphereSun& sun, float cameraAltitude) -> void;
+        // Creates this frame's bindless views; call before Upload so a table relocation cannot change an index it wrote.
+        auto RegisterBindlessViews() -> void;
         auto Upload(const nvrhi::CommandListHandle& commandList) -> void;
         // Rebuilds the LUTs that are out of date; call before anything samples the atmosphere this frame.
         auto Render(const SceneRenderContext& context) -> void;
@@ -76,6 +78,7 @@ namespace Eppo
         bool m_LutsDirty = true;
 
         Ref<UniformBuffer> m_AtmosphereUB = nullptr;
+        Ref<Sampler> m_Sampler = nullptr;
         Ref<Image> m_TransmittanceLut = nullptr;
         Ref<Image> m_MultiScatteringLut = nullptr;
         Ref<Image> m_SkyViewLut = nullptr;

@@ -1,6 +1,9 @@
 #include "pch.h"
 #include "Renderer/Features/DrawList.h"
 
+#include "Renderer/DescriptorManager.h"
+#include "Renderer/DeviceManager.h"
+
 namespace Eppo
 {
     DrawList::DrawList()
@@ -99,7 +102,28 @@ namespace Eppo
 
         m_InstanceTransformsSB->SetData(commandList, m_InstanceTransforms.data(), m_InstanceTransforms.size() * sizeof(glm::mat4));
         m_DrawDataSB->SetData(commandList, m_DrawData.data(), m_DrawData.size() * sizeof(DrawData));
-        m_MaterialDataSB->SetData(commandList, m_MaterialData.data(), m_MaterialData.size() * sizeof(MaterialData));
+
+        // Material data is packed during Prepare, before the frame's bindless registrations. Resolve the slots here, after
+        // those registrations, so a descriptor table that grew or moved in between still yields the right heap indices.
+        const auto& descriptorManager = DeviceManager::Get()->GetRenderer()->GetDescriptorManager();
+        std::vector<MaterialData> materialData = m_MaterialData;
+
+        for (auto& material : materialData)
+        {
+            for (auto& texture : material.Textures)
+            {
+                if (texture.ImageIndex >= 0)
+                {
+                    texture.ImageIndex = static_cast<int32_t>(
+                        descriptorManager->GetIndexInHeap(BindlessHeapType::Resource, static_cast<uint32_t>(texture.ImageIndex))
+                    );
+                }
+
+                texture.SamplerIndex = descriptorManager->GetIndexInHeap(BindlessHeapType::Sampler, texture.SamplerIndex);
+            }
+        }
+
+        m_MaterialDataSB->SetData(commandList, materialData.data(), materialData.size() * sizeof(MaterialData));
     }
 
     auto DrawList::Draw(
@@ -248,7 +272,7 @@ namespace Eppo
         for (size_t slot = 0; slot < data.Textures.size(); slot++)
         {
             const auto& texture = material.Textures.at(slot);
-            data.Textures.at(slot) = { .ImageIndex = texture.GetImageIndex(), .SamplerIndex = texture.GetSamplerIndex() };
+            data.Textures.at(slot) = { .ImageIndex = texture.GetImageSlot(), .SamplerIndex = texture.GetSamplerSlot() };
         }
 
         return data;

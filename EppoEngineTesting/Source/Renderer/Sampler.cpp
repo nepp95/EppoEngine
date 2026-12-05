@@ -8,14 +8,15 @@ using namespace Eppo;
 
 TEST(Renderer, Sampler_OwnsItsBindlessHandle)
 {
-	if (!Testing::AppHarness::IsAvailable())
-		return;
+    if (!Testing::AppHarness::IsAvailable())
+        return;
 
-	const auto descriptorManager = CreateRef<DescriptorManager>();
-	const auto sampler = Sampler::Create({}, descriptorManager);
+    const auto descriptorManager = CreateRef<DescriptorManager>();
+    const auto sampler = Sampler::Create({}, descriptorManager);
 
-	EXPECT_EQ(0u, sampler->GetBindlessIndex());
-	EXPECT_EQ(1u, descriptorManager->GetSamplerHeap()->NextFreeSlot);
+    EXPECT_EQ(0u, sampler->GetBindlessHandle().Index);
+    EXPECT_EQ(descriptorManager->GetSamplerHeap()->DescriptorTable->getFirstDescriptorIndexInHeap(), sampler->GetBindlessIndex());
+    EXPECT_EQ(1u, descriptorManager->GetSamplerHeap()->NextFreeSlot);
 }
 
 TEST(Renderer, Sampler_CreateAppliesIndependentAddressModes)

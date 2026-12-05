@@ -148,3 +148,36 @@ TEST(GoldenImage, Sponza)
 
     Testing::ExpectGoldenImage(*captured, "Sponza", Testing::GoldenImageTolerance{});
 }
+
+// Loading the same texture-heavy scene twice in one process keeps the first scene's bindless slots retired while the
+// second registers its own, which grows the descriptor table. On DX12 that moves the table to a new shader-visible heap
+// range, so every bindless index must include the new offset; before that was accounted for, the second load indexed
+// unrelated descriptors and hung the GPU (issue #102).
+TEST(GoldenImage, SponzaReload)
+{
+    Testing::TestContext context;
+    if (!context.IsAvailable())
+        return;
+
+    const TestProject project;
+    if (!project.IsOpen())
+    {
+        ADD_FAILURE() << "could not open '" << s_ProjectPath << "'";
+        return;
+    }
+
+    const EditorCamera camera(glm::vec3(15.0f, 3.2f, 0.0f), -4.0f, 180.0f);
+
+    for (uint32_t load = 0; load < 2; load++)
+    {
+        SCOPED_TRACE(testing::Message() << "scene load " << load);
+
+        const Ref<Scene> scene = LoadScene("Scenes/Sponza.epscene");
+        EP_REQUIRE(scene != nullptr);
+
+        const auto captured = RenderReference(context, scene, camera, s_SponzaEv100);
+        EP_REQUIRE(captured.has_value());
+
+        Testing::ExpectGoldenImage(*captured, "Sponza", Testing::GoldenImageTolerance{});
+    }
+}

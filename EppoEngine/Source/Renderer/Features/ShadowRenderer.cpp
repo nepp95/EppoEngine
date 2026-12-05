@@ -199,6 +199,14 @@ namespace Eppo
     {
         static_cast<void>(depth->GetBindlessIndex());
         static_cast<void>(m_ContactShadows->GetBindlessStorageIndex());
+
+        // Upload() writes these indices, so resolve them before it runs; a grown descriptor table moves in the heap.
+        const nvrhi::TextureSubresourceSet cascades(0, 1, 0, s_CascadeCount);
+        const nvrhi::TextureSubresourceSet pointFaces(0, 1, 0, s_PointShadowFaceCount);
+        static_cast<void>(m_DirectionalPass->GetFramebuffer()->GetDepthImage()->GetBindlessIndex(cascades));
+        static_cast<void>(m_PointPass->GetFramebuffer()->GetDepthImage()->GetBindlessIndex(pointFaces));
+        static_cast<void>(m_PointSampler->GetBindlessIndex());
+        static_cast<void>(m_ComparisonSampler->GetBindlessIndex());
     }
 
     auto ShadowRenderer::Prepare(const FrameData& frame, const LightData& lights, const DrawList& drawList, const ShadowSettings& settings)
