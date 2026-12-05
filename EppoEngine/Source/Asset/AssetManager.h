@@ -39,6 +39,17 @@ namespace Eppo
         // Returns a null handle (0) when the file is not registered.
         [[nodiscard]] auto GetHandleForPath(const std::filesystem::path& path) const -> AssetHandle;
 
+        // Unload a loaded asset instance while keeping its metadata, so it can be loaded
+        // again later. Returns whether an instance was actually loaded.
+        [[nodiscard]] auto UnloadAsset(AssetHandle handle) -> bool;
+
+        // Unload every loaded asset instance while keeping metadata and packed payloads.
+        // Runtime assets (generated primitives, the fallback image) stay cached because
+        // recreating them would only rebuild the same GPU resources. The handle in `keep`
+        // (when non-zero) also stays loaded; scene changes use it to keep the scene being
+        // activated cached.
+        auto UnloadAllLoadedAssets(AssetHandle keep = 0) -> void;
+
         // Drop an asset from the registry (does not touch the file on disk) and
         // re-serialize. Used when the content browser deletes a registered asset.
         auto RemoveAsset(AssetHandle handle) -> void;

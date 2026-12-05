@@ -800,10 +800,33 @@ namespace Eppo
     {
         EP_PROFILE_FN("EditorLayer::NewScene");
 
+        UnloadLoadedAssets();
+
         m_EditorScene = CreateRef<Scene>();
         m_ActiveScene = m_EditorScene;
         m_ActiveScenePath = std::filesystem::path();
         m_PanelManager->SetSceneContext(m_ActiveScene);
+        ClearSelection();
+    }
+
+    auto EditorLayer::UnloadLoadedAssets(AssetHandle keep) -> void
+    {
+        const auto& project = Project::GetActive();
+        if (!project || !project->GetAssetManager())
+            return;
+
+        project->GetAssetManager()->UnloadAllLoadedAssets(keep);
+    }
+
+    auto EditorLayer::ClearSelection() -> void
+    {
+        m_SelectedEntity = Entity{};
+
+        if (m_PanelManager)
+            m_PanelManager->SetSelectedEntity({});
+
+        if (m_SceneRenderer)
+            m_SceneRenderer->SetHighlightedEntity({});
     }
 
     auto EditorLayer::OpenScene() -> void
@@ -834,10 +857,15 @@ namespace Eppo
 
         if (serializer.Deserialize(path))
         {
+            // The opened scene is not registered in the asset cache, so there is nothing
+            // to keep by handle here.
+            UnloadLoadedAssets();
+
             m_EditorScene = scene;
             m_ActiveScene = m_EditorScene;
             m_ActiveScenePath = Project::GetAssetFilepath(path);
             m_PanelManager->SetSceneContext(m_ActiveScene);
+            ClearSelection();
         }
         else
         {
@@ -852,12 +880,31 @@ namespace Eppo
     {
         EP_PROFILE_FN("EditorLayer::OpenScene");
 
-        const auto& assetManager = Project::GetActive()->GetAssetManager();
-        m_EditorScene = std::static_pointer_cast<Scene>(assetManager->GetOrLoadAsset(handle));
+        const auto& project = Project::GetActive();
+        if (!project || !project->GetAssetManager())
+        {
+            Log::Error("Cannot open scene asset '{}': no active project", handle);
+            return;
+        }
+
+        const auto& assetManager = project->GetAssetManager();
+        const Ref<Scene> scene = std::static_pointer_cast<Scene>(assetManager->GetOrLoadAsset(handle));
+        if (!scene)
+        {
+            Log::Error("Failed to load scene asset '{}'", handle);
+            return;
+        }
+
+        // Keep the scene being activated cached; unload the previous scene's instances.
+        if (scene != m_EditorScene)
+            UnloadLoadedAssets(scene->Handle);
+
+        m_EditorScene = scene;
         m_ActiveScene = m_EditorScene;
         m_ActiveScenePath = Project::GetAssetFilepath(assetManager->GetMetadata(handle).Filepath);
 
         m_PanelManager->SetSceneContext(m_ActiveScene);
+        ClearSelection();
     }
 
     auto EditorLayer::SaveScene() -> void
