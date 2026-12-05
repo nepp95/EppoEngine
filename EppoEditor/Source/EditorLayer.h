@@ -44,6 +44,12 @@ namespace Eppo
         auto SaveScene() -> void;
         auto SaveSceneAs() -> void;
 
+        // Drops loaded asset instances while keeping their metadata. `keep` stays cached.
+        auto UnloadLoadedAssets(AssetHandle keep = 0) -> void;
+
+        // Clears every selection reference that points into the outgoing scene.
+        auto ClearSelection() -> void;
+
         auto UpdateImGuizmo() -> void;
         auto UI_Toolbar() -> void;
         auto UI_NewProjectPopup() -> void;

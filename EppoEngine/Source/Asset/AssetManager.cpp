@@ -183,6 +183,54 @@ namespace Eppo
         return 0;
     }
 
+    auto AssetManager::UnloadAsset(const AssetHandle handle) -> bool
+    {
+        // Release the instance after the lock so a destructor cannot re-enter the manager.
+        Ref<Asset> unloaded = nullptr;
+
+        {
+            std::scoped_lock lock(m_Mutex);
+
+            const auto it = m_LoadedAssets.find(handle);
+            if (it == m_LoadedAssets.end())
+                return false;
+
+            unloaded = std::move(it->second);
+            m_LoadedAssets.erase(it);
+        }
+
+        return true;
+    }
+
+    auto AssetManager::UnloadAllLoadedAssets(const AssetHandle keep) -> void
+    {
+        // Release the instances after the lock so their destructors cannot re-enter the manager.
+        std::vector<Ref<Asset>> unloaded;
+
+        {
+            std::scoped_lock lock(m_Mutex);
+
+            for (auto it = m_LoadedAssets.begin(); it != m_LoadedAssets.end();)
+            {
+                const bool isKeptScene = keep && it->first == keep;
+                const auto metadata = m_AssetData.find(it->first);
+                const bool isRuntimeAsset = metadata != m_AssetData.end() && metadata->second.IsRuntimeAsset;
+
+                if (isKeptScene || isRuntimeAsset)
+                {
+                    ++it;
+                    continue;
+                }
+
+                unloaded.emplace_back(std::move(it->second));
+                it = m_LoadedAssets.erase(it);
+            }
+        }
+
+        if (!unloaded.empty())
+            Log::Info("Unloaded {} loaded asset instance(s)", unloaded.size());
+    }
+
     auto AssetManager::RemoveAsset(AssetHandle handle) -> void
     {
         {

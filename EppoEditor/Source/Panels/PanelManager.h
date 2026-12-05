@@ -55,7 +55,11 @@ namespace Eppo
                 it->second.IsOpen = isOpen;
         }
 
-        auto SetSceneContext(const Ref<Scene>& scene) -> void { m_SceneContext = scene; }
+        auto SetSceneContext(const Ref<Scene>& scene) -> void
+        {
+            m_SceneContext = scene;
+            m_SelectedEntity = {};
+        }
         auto GetSceneContext() const -> const Ref<Scene>& { return m_SceneContext; }
 
         auto SetSelectedEntity(const Entity entity) -> void { m_SelectedEntity = entity; }
