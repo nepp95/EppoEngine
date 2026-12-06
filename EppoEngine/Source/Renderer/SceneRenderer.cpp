@@ -615,6 +615,20 @@ namespace Eppo
         EP_PROFILE_FN("SceneRenderer::UploadRenderData");
 
         const auto& commandList = m_Context.CommandBuffer->GetCommandList();
+        const auto& gbuffer = m_GeometryPass->GetFramebuffer();
+
+        // Register every bindless view before uploading any data that stores an index. Growing the descriptor table
+        // relocates it in the shader-visible heap, and every index captured before that move would point at the wrong
+        // descriptor afterwards, which on DX12 can hang the GPU. DrawList resolves its material slots at upload time.
+        m_ShadowRenderer->RegisterBindlessViews(gbuffer->GetDepthImage());
+        m_EnvironmentRenderer->RegisterBindlessViews();
+        m_VolumetricFogRenderer->RegisterBindlessViews();
+        m_AmbientOcclusionRenderer->RegisterBindlessViews(gbuffer->GetDepthImage(), gbuffer->GetImage(1));
+        m_ReflectionRenderer->RegisterBindlessViews(gbuffer->GetDepthImage(), gbuffer->GetImage(1));
+        m_ForwardRenderer->RegisterBindlessViews();
+        m_TemporalAntiAliasingRenderer->RegisterBindlessViews(m_LightingPass->GetFramebuffer()->GetFinalImage(), gbuffer->GetDepthImage());
+        m_PostProcessRenderer->RegisterBindlessViews(m_LightingPass->GetFramebuffer()->GetFinalImage(), gbuffer->GetImage(3));
+        m_PostProcessRenderer->RegisterBindlessViews(m_TemporalAntiAliasingRenderer->GetOutput(), gbuffer->GetImage(3));
 
         m_Context.FrameUB->SetData(commandList, &m_FrameData, sizeof(FrameData));
         m_Context.LightsUB->SetData(commandList, &m_LightData, sizeof(LightData));
@@ -622,15 +636,6 @@ namespace Eppo
         m_ShadowRenderer->Upload(commandList);
         m_EnvironmentRenderer->Upload(commandList);
         m_VolumetricFogRenderer->Upload(commandList);
-        m_VolumetricFogRenderer->RegisterBindlessViews();
-        const auto& gbuffer = m_GeometryPass->GetFramebuffer();
-        m_AmbientOcclusionRenderer->RegisterBindlessViews(gbuffer->GetDepthImage(), gbuffer->GetImage(1));
-        m_ShadowRenderer->RegisterBindlessViews(gbuffer->GetDepthImage());
-        m_ReflectionRenderer->RegisterBindlessViews(gbuffer->GetDepthImage(), gbuffer->GetImage(1));
-        m_ForwardRenderer->RegisterBindlessViews();
-        m_TemporalAntiAliasingRenderer->RegisterBindlessViews(m_LightingPass->GetFramebuffer()->GetFinalImage(), gbuffer->GetDepthImage());
-        m_PostProcessRenderer->RegisterBindlessViews(m_LightingPass->GetFramebuffer()->GetFinalImage(), gbuffer->GetImage(3));
-        m_PostProcessRenderer->RegisterBindlessViews(m_TemporalAntiAliasingRenderer->GetOutput(), gbuffer->GetImage(3));
         m_WireframeInstanceSB->SetData(commandList, m_WireframeTransforms.data(), m_WireframeTransforms.size() * sizeof(glm::mat4));
     }
 

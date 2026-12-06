@@ -60,6 +60,13 @@ namespace Eppo
         m_SkyViewPass = RenderUtils::CreateComputePass("Atmosphere Sky View", "atmosphereSkyView");
 
         m_AtmosphereUB = CreateRef<UniformBuffer>(sizeof(AtmosphereData), "UniformBuffer Atmosphere");
+        m_Sampler = DeviceManager::Get()->GetRenderer()->GetSampler(
+            SamplerSpecification{
+                .AddressModeU = nvrhi::SamplerAddressMode::Clamp,
+                .AddressModeV = nvrhi::SamplerAddressMode::Clamp,
+                .AddressModeW = nvrhi::SamplerAddressMode::Clamp,
+            }
+        );
     }
 
     auto AtmosphereRenderer::BuildAtmosphere(const AtmosphereSettings& settings) -> AtmosphereData
@@ -157,27 +164,24 @@ namespace Eppo
         m_SunTransmittance = ComputeTransmittance(m_AtmosphereData, m_AtmosphereData.CameraHeight, m_AtmosphereData.SunDirection);
     }
 
-    auto AtmosphereRenderer::Upload(const nvrhi::CommandListHandle& commandList) -> void
+    auto AtmosphereRenderer::RegisterBindlessViews() -> void
     {
-        // Resolve bindless views before any pass binds the heap.
         static_cast<void>(m_TransmittanceLut->GetBindlessStorageIndex());
         static_cast<void>(m_MultiScatteringLut->GetBindlessStorageIndex());
         static_cast<void>(m_SkyViewLut->GetBindlessStorageIndex());
 
+        static_cast<void>(m_TransmittanceLut->GetBindlessIndex());
+        static_cast<void>(m_MultiScatteringLut->GetBindlessIndex());
+        static_cast<void>(m_SkyViewLut->GetBindlessIndex());
+        static_cast<void>(m_Sampler->GetBindlessIndex());
+    }
+
+    auto AtmosphereRenderer::Upload(const nvrhi::CommandListHandle& commandList) -> void
+    {
         m_AtmosphereData.TransmittanceIndex = m_TransmittanceLut->GetBindlessIndex();
         m_AtmosphereData.MultiScatteringIndex = m_MultiScatteringLut->GetBindlessIndex();
         m_AtmosphereData.SkyViewIndex = m_SkyViewLut->GetBindlessIndex();
-
-        m_AtmosphereData.SamplerIndex = DeviceManager::Get()
-                                            ->GetRenderer()
-                                            ->GetSampler(
-                                                SamplerSpecification{
-                                                    .AddressModeU = nvrhi::SamplerAddressMode::Clamp,
-                                                    .AddressModeV = nvrhi::SamplerAddressMode::Clamp,
-                                                    .AddressModeW = nvrhi::SamplerAddressMode::Clamp,
-                                                }
-                                            )
-                                            ->GetBindlessIndex();
+        m_AtmosphereData.SamplerIndex = m_Sampler->GetBindlessIndex();
 
         m_AtmosphereUB->SetData(commandList, &m_AtmosphereData, sizeof(AtmosphereData));
     }

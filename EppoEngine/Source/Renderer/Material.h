@@ -38,11 +38,13 @@ namespace Eppo
 
         [[nodiscard]] auto IsValid() const -> bool { return Image != nullptr; }
 
+        // Slots, not shader indices: DrawList resolves them against the descriptor table when it uploads, because the
+        // table can move in the heap between preparing a frame and uploading it.
         // NOTE: This converts a uint32 to a int32 which loses half the range.
         //       Currently this is no issue since our handles won't ever reach that far,
         //       But this might change in the future.
-        [[nodiscard]] auto GetImageIndex() const -> int32_t { return Image ? static_cast<int32_t>(Image->Index) : -1; }
-        [[nodiscard]] auto GetSamplerIndex() const -> uint32_t { return Sampler ? Sampler->GetBindlessIndex() : 0; }
+        [[nodiscard]] auto GetImageSlot() const -> int32_t { return Image ? static_cast<int32_t>(Image->Index) : -1; }
+        [[nodiscard]] auto GetSamplerSlot() const -> uint32_t { return Sampler ? Sampler->GetBindlessHandle().Index : 0; }
     };
 
     struct Material

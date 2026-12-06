@@ -41,7 +41,7 @@ namespace Eppo
 
         [[nodiscard]] auto GetSampler() const -> nvrhi::SamplerHandle { return m_Sampler; }
         [[nodiscard]] auto GetBindlessHandle() const -> const BindlessHandle& { return m_BindlessHandle; }
-        [[nodiscard]] auto GetBindlessIndex() const -> uint32_t { return m_BindlessHandle.Index; }
+        [[nodiscard]] auto GetBindlessIndex() const -> uint32_t { return m_BindlessHandle.GetIndexInHeap(); }
 
     private:
         explicit Sampler(const SamplerSpecification& specification);

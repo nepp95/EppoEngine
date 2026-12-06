@@ -29,6 +29,9 @@ namespace Eppo
         BindlessHandle() = default;
         BindlessHandle(const Ref<DescriptorManager>& manager, const uint32_t index, const BindlessHeapType heapType);
         ~BindlessHandle();
+
+        // Descriptor index a shader can use, unlike Index which identifies the slot for ownership and release.
+        [[nodiscard]] auto GetIndexInHeap() const -> uint32_t;
         BindlessHandle(const BindlessHandle&) = delete;
         BindlessHandle& operator=(const BindlessHandle&) = delete;
         BindlessHandle(BindlessHandle&& other) noexcept;
@@ -108,6 +111,11 @@ namespace Eppo
         [[nodiscard]] auto GetSamplerHeap() const -> const ScopedPtr<Heap>& { return m_SamplerHeap; }
         [[nodiscard]] auto GetResourceDT() const -> nvrhi::DescriptorTableHandle;
         [[nodiscard]] auto GetSamplerDT() const -> nvrhi::DescriptorTableHandle;
+
+        // Index a shader can use with ResourceDescriptorHeap / SamplerDescriptorHeap. DX12 indexes the whole
+        // shader-visible heap, so the table's current offset has to be added to the slot, and the table moves when it
+        // grows. Vulkan reports an offset of zero and indexes relative to the bound set.
+        [[nodiscard]] auto GetIndexInHeap(BindlessHeapType type, uint32_t slot) const -> uint32_t;
 
         // Call once per frame, after the frame's command lists are submitted. A released slot is only handed out again,
         // and its resource only let go, once the GPU has finished all work submitted before this call: rewriting a
